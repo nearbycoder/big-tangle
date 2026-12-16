@@ -1,0 +1,11 @@
+BIG TANGLE, browser version
+
+This folder is the complete game. Put it on any web server, for example:
+
+    python3 -m http.server 8000        then open http://localhost:8000
+
+It does not start from a file:// address, because browsers do not load programs that way.
+
+The file Build/*.data.pack is the game data, packed with gzip. The page unpacks it while it
+arrives, so the server does not have to be set up for compression. Servers should send
+.wasm files as application/wasm. No special headers are needed.

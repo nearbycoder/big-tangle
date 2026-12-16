@@ -1,0 +1,39 @@
+# Unity writes the Xcode project on any computer, but only a Mac can compile it. This takes the project from a release and adds the app to it.
+#   gh workflow run ios.yml -f tag=v1.0.0
+name: iOS app
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: Release with BigTangle-iOS-Xcode.tar.gz, required: true, type: string }
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Get the Xcode project
+        run: |
+          gh release download "$TAG" -p BigTangle-iOS-Xcode.tar.gz
+          tar -xzf BigTangle-iOS-Xcode.tar.gz
+          ls BigTangle-iOS-Xcode; xcodebuild -version
+      - name: Compile
+        run: |
+          cd BigTangle-iOS-Xcode; chmod -R u+x .
+          project=$(ls -d *.xcodeproj); xcodebuild -list -project "$project"
+          scheme=$(xcodebuild -list -json -project "$project" | python3 -c 'import json,sys; s=json.load(sys.stdin)["project"]["schemes"]; print(next((x for x in s if x not in ("UnityFramework","GameAssembly","Unity-iPhone-Tests")), s[0]))')
+          set -o pipefail
+          xcodebuild -project "$project" -scheme "$scheme" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ../out \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= ENABLE_USER_SCRIPT_SANDBOXING=NO build 2>&1 | tee ../xcode.log | grep -E '^(error|warning: unre|\*\*)|error:' || { tail -60 ../xcode.log; exit 1; }
+      - name: Pack
+        run: |
+          app=$(ls -d out/Build/Products/Release-iphoneos/*.app | head -1); lipo -archs "$app/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
+          mkdir -p pack/Payload; cp -R "$app" pack/Payload/; (cd pack && zip -Xqry9 ../BigTangle-iOS-unsigned.ipa Payload); ls -lh *.ipa
+      - name: Add it to the release
+        run: |
+          gh release download "$TAG" -p SHA256SUMS.txt --clobber; grep -v 'iOS-unsigned' SHA256SUMS.txt > sums || true; shasum -a 256 BigTangle-iOS-unsigned.ipa | sed 's/  */  /' >> sums; mv sums SHA256SUMS.txt
+          gh release upload "$TAG" BigTangle-iOS-unsigned.ipa SHA256SUMS.txt --clobber
