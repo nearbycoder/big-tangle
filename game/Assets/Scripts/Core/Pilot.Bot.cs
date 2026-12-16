@@ -134,8 +134,9 @@ namespace BigTangle
                     bool on = Face(at, 22);
                     var now = Hands.I.AimStrap;
                     var far = (at - P.Eye).magnitude;
-                    Controls.Bot.cut = now != null && !now.cut && (on || now == best);
-                    Controls.Bot.take = now != null && now.cut || best.cut && on;
+                    bool loose = Hands.I.Says == Hands.Sign.Pull; // then the other button does nothing
+                    Controls.Bot.cut = !loose && now != null && !now.cut && (on || now == best);
+                    Controls.Bot.take = loose || now != null && now.cut || best.cut && on;
                     Controls.Bot.sprint = far > 5;
                     Controls.Bot.move =
                         far > 2.9f ? Vector2.up

@@ -8,23 +8,31 @@ using static Unity.Mathematics.math;
 
 namespace BigTangle
 {
-    /// <summary>One knot of a strand: where it lies at rest, where it wants to be, where it is and where it was a step ago.</summary>
-    public struct Knot
+    /// <summary>Which twine goes where in the ball that a pulled strap winds itself into.</summary>
+    public struct Skein
     {
-        public float3 rest,
-            goal,
-            pos,
-            was;
-        public float left, // metres to the cut, along the strand
-            light,
-            free; // 0 glued to the ball .. 1 the very tip
+        public const float Size = 0.16f; // of the finished one
+        public const float From = 0.28f, // so far into the pull the first strand arrives
+            Full = 0.80f,
+            Pop = 0.94f; // from here on it swells until it bursts
+
+        /// <summary>The share of the twine that is wound up, t: 0..1 through the pull.</summary>
+        public static float Wound(float t) => smoothstep(From, Full, t);
+
+        /// <summary>How big the ball is, in metres.</summary>
+        public static float Radius(float t)
+        {
+            float x = Wound(t);
+            return Size * pow(x, 0.4f) * (t < Pop ? 1 : 1 + 0.16f * sin((t - Pop) / (1 - Pop) * 2.2f));
+        }
     }
 
     /// <summary>
-    /// One strap as a bundle of round strands. Every strand is two halves that meet at the cut, with the knots close together there. Lays them out, moves the
-    /// ones that are cut (a light rope simulation in fixed steps: springs towards the way a slack end hangs, and lengths that stay) and wraps tubes around them.
+    /// One strap as a bundle of round strands. Every strand is two halves that meet at the cut. Where a strand is depends on nothing but the time: since it was cut (its
+    /// ends spring back and droop), since the strap gave way (the halves become two hanks, see Hank) and since somebody pulls (they run together and wind up). So there
+    /// is nothing to simulate, nothing can explode or fold, and whatever rests costs nothing. Writes the rings from which the shader builds round ropes.
     /// </summary>
-    [BurstCompile]
+    [BurstCompile(FloatPrecision.Low, FloatMode.Fast, DisableSafetyChecks = true)]
     struct StrandJob : IJob
     {
         public struct Vert
@@ -35,26 +43,28 @@ namespace BigTangle
             public float2 way; // metres along, how free
         }
 
-        /// <summary>What never changes: strand, corner, ply (0: all three) and how far along a tuft.</summary>
         public static readonly VertexAttributeDescriptor[] Layout =
         {
             new(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0),
             new(VertexAttribute.Normal, VertexAttributeFormat.Float16, 4, 0),
             new(VertexAttribute.Tangent, VertexAttributeFormat.Float16, 4, 0),
-            new(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 1),
             new(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2, 0),
+            new(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 1), // never changes: strand, corner
         };
-        public const int Rings = 18; // of one half of a strand
-        public const int Tuft = 5; // rings of a loose ply, the last one closes it
-        public const float Step = 1 / 120f;
+        public const int Rings = 21, // of one half of a strand; the last one closes it
+            Sides = 8,
+            Lights = 9, // places along one half where the light is worked out
+            Marks = 24; // places along one half where it is known how the strand lies
+        public const float Wave = 0.55f; // so long after the strap gave way even the part that still holds shivers
+        const float Near = 0.62f, // twine keeps that far from the eye
+            Far = 0.98f;
 
         public Lay s;
         public int rings,
-            sides;
-        public bool lay, // put everything to rest first
-            relight, // only find out again how much light there is
-            join, // it was a ribbon a moment ago: start from its shape
-            loose;
+            sides,
+            moving; // so many rings from the cut on are written, the others have not changed
+        public bool relight, // something around it has changed
+            fresh; // it is another strap now, or will be cut somewhere else
 
         [ReadOnly]
         public NativeArray<Lay> all;
@@ -62,401 +72,452 @@ namespace BigTangle
         [ReadOnly]
         public NativeArray<int> near;
         public int2 range;
-        public NativeArray<Knot> knots;
+        public NativeArray<float> lights;
+        public NativeArray<float3> marks; // how the whole strands lie
 
         [ReadOnly]
         public NativeArray<float> cutFor; // per strand: for how many seconds it has been cut, below 0: it is whole
-        public NativeArray<bool> kick; // per strand: it was cut just now
-        public int steps;
-        public float part, // between the last two steps
-            strain;
+        public NativeArray<float> held; // per half: how much of it can come loose, now and in the end; see Hank.Held
+        public float since, // the strap gave way, below 0: it has not
+            strain, // on those that are still whole
+            last, // 0..1: the very last ones are about to give way
+            clock,
+            dt;
         public float3 eye;
 
         // the pull
-        public float pull; // below 0: nobody pulls
-        public float dt;
+        public float pull; // 0..1, below 0: nobody pulls
         public float3 hand;
 
         [WriteOnly]
         public NativeArray<Vert> verts;
-        public NativeArray<float> busy; // out: how far the fastest knot moved in the last step
 
-        int At(int strand, int half, int ring) => (strand * 2 + half) * rings + ring;
+        [WriteOnly]
+        public NativeArray<float4> ends; // for the frayed ends, three for every half strand: where and how thick, which way and how open, up and the light
+        public NativeArray<float> busy; // out: how near the twine is to the eye
 
-        public void Execute()
+        struct Half
         {
-            if (lay || relight)
-                Rest();
-            if (pull >= 0)
-                Reel();
-            else
-            {
-                Aim();
-                for (int i = 0; i < steps; i++)
-                    Move();
-            }
-            for (int k = 0; k < s.n; k++)
-                Wrap(k);
+            public Hank now,
+                late;
+            public float far,
+                reach,
+                slack;
+
+            // the pull
+            public float off, // so many metres have left the ball
+                wound,
+                tail;
+            public float3 edge, // where it is just coming off
+                moved, // and how far the end has flown from there
+                ahead, // and which way it lies there, towards the cut
+                up,
+                come, // how it arrives at the skein
+                contact,
+                axis,
+                start, // the way through the air: from the skein to the ball
+                bend1,
+                bend2;
         }
 
-        // ---- at rest ---------------------------------------------------------------------------------------------------------------
         float U(int k) => (k + 0.5f) / s.n * 2 - 1;
 
+        float Odd(int k, float salt) => Lay.Odd(s.id, k, salt);
+
+        static float Soft(float x)
+        {
+            x = saturate(x);
+            return x * x * (3 - 2 * x);
+        }
+
+        static float3 Bezier(float3 a, float3 b, float3 c, float3 d, float x)
+        {
+            var (p, q, r) = (lerp(a, b, x), lerp(b, c, x), lerp(c, d, x));
+            return lerp(lerp(p, q, x), lerp(q, r, x), x);
+        }
+
         /// <summary>Where a whole strand lies on the ball, v along the strap.</summary>
-        float3 Lie(int k, float at, out float u, out float v)
+        float3 Lie(int k, float v, out float u)
         {
             float u0 = U(k),
-                sway = Lay.Odd(s.id, k, 1) * 6.28f;
-            v = at;
+                sway = Odd(k, 1) * 6.28f;
             u = u0 + (s.Wander(u0, v) + 0.10f * sin(v * 7 + sway)) * 2 / s.n;
             var p = s.Core(u, v);
-            return p + normalize(p) * ((Lay.Odd(s.id, k, 2) - 0.5f) * 0.016f + 0.007f * sin(v * 5.3f + sway * 2));
+            return p + normalize(p) * ((Odd(k, 2) - 0.5f) * 0.016f + 0.007f * sin(v * 5.3f + sway * 2));
         }
 
-        void Rest()
-        {
-            for (int k = 0; k < s.n; k++)
-            {
-                for (int h = 0; h < 2; h++)
-                {
-                    float far = h == 0 ? -1 : 1,
-                        reach = abs(s.cutV - far) * s.Half;
-                    for (int r = 0; r < rings; r++)
-                    {
-                        float left = reach * pow(1 - r / (rings - 1f), 1.8f);
-                        var p = Lie(k, s.cutV + far * left / s.Half, out var u, out var v);
-                        var light = RibbonJob.Shade(all, near, range, p, s.Top(u, v));
-                        if (!lay)
-                        {
-                            var old = knots[At(k, h, r)];
-                            old.light = light;
-                            knots[At(k, h, r)] = old;
-                            continue;
-                        }
-                        knots[At(k, h, r)] = new Knot
-                        {
-                            rest = p,
-                            goal = p,
-                            pos = p,
-                            was = p,
-                            left = left,
-                            light = light,
-                        };
-                    }
-                }
-            }
-        }
+        int MarkAt(int k, int h, int i) => (k * 2 + h) * Marks + i;
 
-        // ---- cut ends ----------------------------------------------------------------------------------------------------------------
-        Curl CurlOf(int k, float reach)
-        {
-            float a = Lay.Odd(s.id, k, 3),
-                b = Lay.Odd(s.id, k, 4),
-                c = Lay.Odd(s.id, k, 5);
-            if (loose)
-            {
-                var m = Curl.Loose(reach, U(k), s.across.y);
-                m.length *= lerp(0.90f, 1.10f, a);
-                m.turn *= lerp(0.88f, 1.15f, b);
-                m.weight *= lerp(0.85f, 1.15f, c);
-                m.lean += (a - 0.5f) * 0.35f;
-                return m;
-            }
-            return new Curl
-            {
-                length = min(lerp(0.28f, 0.46f, a), reach * 0.8f),
-                turn = lerp(0.8f, 1.6f, b),
-                weight = 0.15f,
-                lean = (c - 0.5f) * 1.2f,
-            };
-        }
-
-        void Aim()
+        void Mark()
         {
             for (int k = 0; k < s.n; k++)
             for (int h = 0; h < 2; h++)
-            {
-                bool cut = cutFor[k] >= 0;
-                var root = knots[At(k, h, 0)];
-                float far = h == 0 ? -1 : 1;
-                var curl = cut ? CurlOf(k, root.left) : default;
-                var mean = Curl.Loose(root.left, U(k), s.across.y);
-                SlackEnd walk = default,
-                    from = default;
-                bool free = false;
-                float3 before = root.rest,
-                    start = before,
-                    way = 0;
-                float left = root.left,
-                    whole = left;
-                for (int r = 0; r < rings; r++)
-                {
-                    var i = At(k, h, r);
-                    var n = knots[i];
-                    if (!cut || r == 0 || n.left >= curl.length)
-                    {
-                        n.goal = n.pos = n.was = n.rest;
-                        n.free = 0;
-                    }
-                    else
-                    {
-                        if (!free)
-                        {
-                            free = true;
-                            whole = left;
-                            way = n.rest - before;
-                            walk = new SlackEnd(before, way, left, curl);
-                            from = new SlackEnd(before, way, left, mean);
-                        }
-                        n.goal = walk.Next(left - n.left, n.left);
-                        n.free = saturate(1 - n.left / whole);
-                        if (join)
-                            n.pos = n.was = loose ? from.Next(left - n.left, n.left) : n.goal;
-                        if (kick[k])
-                        {
-                            var up = normalize(n.rest);
-                            float hard = loose ? lerp(2.2f, 4.2f, Lay.Odd(s.id, k, 6)) : lerp(1.8f, 3.6f, Lay.Odd(s.id, k, 6));
-                            var go = (up * hard + s.along * far * hard * 0.75f + s.across * (Lay.Odd(s.id, k, 7 + h) - 0.5f) * 2.4f) * n.free;
-                            n.was -= go * Step;
-                        }
-                    }
-                    left = n.left;
-                    before = n.rest;
-                    knots[i] = n;
-                }
-            }
-            for (int k = 0; k < s.n; k++)
-                kick[k] = false;
+            for (int i = 0; i < Marks; i++)
+                marks[MarkAt(k, h, i)] = Lie(k, lerp(s.cutV, h == 0 ? -1 : 1, i / (Marks - 1f)), out _);
         }
 
-        void Move()
+        /// <summary>The same from memory: l metres from the cut.</summary>
+        float3 Lies(int k, int h, float l, float reach)
         {
-            float most = 0;
-            float stiff = loose ? 0.010f : 0.030f,
-                keep = loose ? 0.955f : 0.925f;
-            for (int k = 0; k < s.n; k++)
+            float x = saturate(l / reach) * (Marks - 1);
+            int i = min((int)x, Marks - 2);
+            return lerp(marks[MarkAt(k, h, i)], marks[MarkAt(k, h, i + 1)], x - i);
+        }
+
+        // ---- light -------------------------------------------------------------------------------------------------------------------
+        int LightAt(int k, int h, int i) => (k * 2 + h) * Lights + i;
+
+        void Relight()
+        {
+            for (int h = 0; h < 2; h++)
             {
-                if (cutFor[k] < 0)
-                    continue;
-                for (int h = 0; h < 2; h++)
+                float far = h == 0 ? -1 : 1;
+                held[h + 2] = Hank.Held(s, far, all, near, range);
+                if (held[h] <= 0)
+                    held[h] = held[h + 2];
+                for (int k = 0; k < s.n; k++)
                 {
-                    for (int r = 1; r < rings; r++)
+                    for (int i = 0; i < Lights; i++)
                     {
-                        var i = At(k, h, r);
-                        var n = knots[i];
-                        if (n.free <= 0)
-                            continue;
-                        var v = (n.pos - n.was) * keep;
-                        var m = length(v);
-                        if (m > 0.09f)
-                            v *= 0.09f / m;
-                        n.was = n.pos;
-                        n.pos += v + (n.goal - n.pos) * (stiff * lerp(5f, 1f, sqrt(n.free)));
-                        knots[i] = n;
-                    }
-                    for (int again = 0; again < 2; again++)
-                    for (int r = 1; r < rings; r++)
-                    {
-                        var i = At(k, h, r);
-                        var n = knots[i];
-                        if (n.free <= 0)
-                            continue;
-                        var b = knots[i - 1];
-                        var d = n.pos - b.pos;
-                        float m = max(length(d), 1e-5f),
-                            off = (m - length(n.goal - b.goal)) / m;
-                        if (b.free > 0)
-                        {
-                            b.pos += d * (off * 0.3f);
-                            n.pos -= d * (off * 0.7f);
-                            knots[i - 1] = b;
-                        }
-                        else
-                            n.pos -= d * off;
-                        knots[i] = n;
-                    }
-                    for (int r = 1; r < rings - 1; r++) // twine is stiff: no kinks
-                    {
-                        var i = At(k, h, r);
-                        var n = knots[i];
-                        if (n.free <= 0)
-                            continue;
-                        var (b, e) = (knots[i - 1], knots[i + 1]);
-                        n.pos += (n.goal - (b.goal + e.goal) * 0.5f - (n.pos - (b.pos + e.pos) * 0.5f)) * 0.35f;
-                        knots[i] = n;
-                    }
-                    for (int r = 1; r < rings; r++)
-                    {
-                        var i = At(k, h, r);
-                        var n = knots[i];
-                        if (n.free <= 0)
-                            continue;
-                        // not into the player's face
-                        var e = n.pos - eye;
-                        var m = length(e);
-                        const float face = 0.75f;
-                        if (m < face)
-                            n.pos += normalizesafe(e, normalize(n.rest)) * ((face - m) * 0.12f);
-                        float low = lerp(length(n.rest), max(length(n.rest), 8.98f), saturate(n.free * 4)),
-                            high = length(n.pos);
-                        if (high < low)
-                            n.pos *= low / high;
-                        most = max(most, lengthsq(n.pos - n.was));
-                        knots[i] = n;
+                        float v = lerp(s.cutV, far, i / (Lights - 1f));
+                        var p = Lie(k, v, out var u);
+                        lights[LightAt(k, h, i)] = RibbonJob.Shade(all, near, range, p, s.Top(u, v));
                     }
                 }
             }
-            busy[0] = sqrt(most);
+        }
+
+        float Light(int k, int h, float share)
+        {
+            float x = saturate(share) * (Lights - 1);
+            int i = min((int)x, Lights - 2);
+            return lerp(lights[LightAt(k, h, i)], lights[LightAt(k, h, i + 1)], x - i);
+        }
+
+        // ---- everything --------------------------------------------------------------------------------------------------------------
+        public void Execute()
+        {
+            if (fresh)
+                Mark();
+            if (relight)
+                Relight();
+            var pos = new NativeArray<float3>(rings, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            var left = new NativeArray<float>(rings, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            var girth = new NativeArray<float>(rings, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            var free = new NativeArray<float>(rings, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            var rooms = new NativeArray<Hank.Node>(Hank.Nodes * 2, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            float closest = 99;
+            for (int h = 0; h < 2; h++)
+            {
+                var b = new Half
+                {
+                    far = h == 0 ? -1 : 1,
+                    reach = abs(s.cutV - (h == 0 ? -1 : 1)) * s.Half,
+                    off = -1,
+                };
+                held[h] = abs(held[h + 2] - held[h]) < 0.004f ? held[h + 2] : lerp(held[h], held[h + 2], 1 - exp(-dt * 6));
+                if (since >= 0)
+                {
+                    b.now = new Hank(s, b.far, held[h], since, rooms.GetSubArray(0, Hank.Nodes));
+                    b.late = since > 3 ? b.now : new Hank(s, b.far, held[h], max(0, since - 0.06f), rooms.GetSubArray(Hank.Nodes, Hank.Nodes)); // after that nothing sways any more
+                    b.slack = b.now.slack;
+                }
+                if (pull >= 0)
+                    Haul(ref b);
+                for (int r = 0; r < rings; r++)
+                    left[r] = Left(r, b);
+                for (int k = 0; k < s.n; k++)
+                {
+                    Place(k, h, b, pos, left, girth, free, ref closest);
+                    if (cutFor[k] >= 0 || pull >= 0)
+                        Round(pos, girth, free);
+                    Wrap(k, h, b, pos, left, girth, free);
+                }
+            }
+            busy[0] = closest;
+        }
+
+        /// <summary>How many metres before the cut a ring lies. Close together at the cut while the ends droop there, more evenly once the strap is loose, and where the twine is in the air while it comes off.</summary>
+        float Left(int r, in Half b)
+        {
+            float x = 1 - min(r / (rings - 2f), 1),
+                dense = since < 0 ? 1.9f : lerp(1.9f, 1.25f, Soft(since / 0.2f)),
+                at = b.reach * pow(x, dense);
+            if (pull < 0)
+                return at;
+            float tip = max(0, b.wound - 0.24f),
+                even = tip + (b.reach - tip) * x;
+            return lerp(at, even, Soft(pull / 0.18f));
+        }
+
+        // ---- where the strands are ----------------------------------------------------------------------------------------------------
+        void Place(
+            int k,
+            int h,
+            in Half b,
+            NativeArray<float3> pos,
+            NativeArray<float> left,
+            NativeArray<float> girth,
+            NativeArray<float> free,
+            ref float closest
+        )
+        {
+            float u = U(k),
+                cut = cutFor[k],
+                own = lerp(0.94f, 1.05f, Odd(k, 8)),
+                loose = since < 0 ? 0 : Soft(since / 0.14f),
+                stretch = since < 0 ? 1 : lerp(1, b.now.Stretch(u), 1 - exp(-30 * since) * cos(min(since, 1) * 40)),
+                lag = Odd(k, 9),
+                along = 0;
+            // the bitten end: springs back along itself, then hangs its head
+            float end = min(lerp(0.34f, 0.48f, Odd(k, 3 + h)), b.reach * 0.7f),
+                spring = cut < 0 ? 0 : 1 - exp(-11 * cut) * cos(min(cut, 2) * 19),
+                back = lerp(0.12f, 0.19f, Odd(k, 5 + h)) * spring,
+                droop = 0;
+            float3 from = default,
+                ahead = default,
+                over = default;
+            if (cut >= 0 && loose < 1)
+            {
+                from = Lies(k, h, end, b.reach);
+                ahead = normalize(Lies(k, h, end - 0.05f, b.reach) - Lies(k, h, end + 0.05f, b.reach));
+                var up = normalize(from);
+                var down = float3(0, -1, 0);
+                down -= up * dot(down, up);
+                over = down + up * lerp(0.25f, 0.45f, Odd(k, 7)) + s.across * (0.5f * (Odd(k, 6 + h) - 0.5f));
+                over = normalizesafe(over - ahead * dot(over, ahead), up);
+                droop = lerp(0.55f, 0.95f, Odd(k, 10 + h)) * spring + 0.5f * exp(-9 * cut) * sin(min(cut, 2) * 24);
+            }
+            float late = Odd(k, 11) * 0.06f,
+                go = pull < 0 ? 0 : Soft((pull - late) / 0.24f), // so far it follows the pull
+                only = go < 1 ? -1 : lerp(b.wound + (b.off - b.wound) * 0.7f, b.reach + 1, floor(b.tail)); // and up to here nothing else matters any more
+            sincos(k * 2.4f + h, out float turnSin, out float turnCos);
+            int first = max(0, rings - moving - 1);
+            float before = b.reach;
+            for (int r = 0; r < rings; r++)
+            {
+                float l = left[r];
+                float v = s.cutV + b.far * l / s.Half;
+                if (since >= 0 && l < b.slack)
+                    along = b.now.Along(along, (min(before, b.slack) - l) * stretch, u * s.HalfWidth(v));
+                bool seen = r >= first;
+                before = l;
+                girth[r] = s.Radius(v) * own;
+                free[r] = 0;
+                if (!seen)
+                    continue;
+                if (l < only)
+                {
+                    free[r] = 1;
+                    pos[r] = Reel(k, b, l, default, 1, float2(turnSin, turnCos), girth, r);
+                    continue;
+                }
+                var p = Lies(k, h, l, b.reach);
+                float loosely = 0;
+                if (cut < 0)
+                {
+                    girth[r] *= 1 - 0.07f * strain - 0.30f * last * exp(-l * 1.2f);
+                    if (last > 0)
+                        p += normalize(p) * (0.012f * last * exp(-l * 2) * sin(clock * 190 + k * 2));
+                }
+                else if (loose < 1 && l < end)
+                {
+                    float x = (end - l) / end,
+                        a = droop * x * x * 0.62f; // the mean of the way it has turned until here
+                    sincos(a, out float sn, out float cs);
+                    p = from + (ahead * cs + over * sn) * ((end - l) * (1 - back / end));
+                    loosely = x;
+                }
+                if (since >= 0)
+                {
+                    if (since < Wave) // the jerk runs along the part that still holds
+                    {
+                        float x = l - since * 5.5f;
+                        p += normalize(p) * (0.045f * exp(-x * x * 14 - since * 4) * saturate(1 - l / b.reach));
+                    }
+                    if (l < b.slack)
+                    {
+                        float off = u * s.HalfWidth(v),
+                            high = ((k & 1) == 0 ? 0 : 1.4f * girth[r]) + 0.018f * sin(along * 4 + k * 2.1f);
+                        off += 0.014f * sin(along * 5 + k * 3.7f) * Soft(along * 2);
+                        var q = lerp(b.now.Point(along, off, high), b.late.Point(along, off, high), lag);
+                        p = lerp(p, q, loose * Soft((b.slack - l) / 0.28f));
+                        loosely = max(loosely * (1 - loose), (b.slack - l) / b.slack);
+                    }
+                }
+                // not into the player's face
+                var e = p - eye;
+                float m = length(e);
+                if (loosely > 0)
+                    closest = min(closest, m);
+                if (m < Far && loosely > 0)
+                    p = eye + e * ((Near + (Far - Near) * pow(m / Far, Far / (Far - Near))) / max(m, 0.01f));
+                if (go > 0 && l <= b.off)
+                {
+                    p = Reel(k, b, l, p, go, float2(turnSin, turnCos), girth, r);
+                    loosely = max(loosely, go);
+                }
+                pos[r] = p;
+                free[r] = saturate(loosely);
+            }
+        }
+
+        /// <summary>Twine is stiff: walks along a strand and never lets it turn faster than in an arc of `Stiff` times its own radius. Where it had to leave its way it steers back.</summary>
+        void Round(NativeArray<float3> pos, NativeArray<float> girth, NativeArray<float> free)
+        {
+            const float Stiff = 2.7f;
+            int first = max(0, rings - moving - 1);
+            var old = pos[min(first + 1, rings - 1)]; // where the ring before was meant to be
+            for (int r = first + 2; r < rings - 1; r++)
+            {
+                var meant = pos[r];
+                var off = pos[r - 1] - old;
+                float go = distance(meant, old);
+                if (free[r] > 0 && go > 1e-4f)
+                {
+                    var ahead = normalizesafe(pos[r - 1] - pos[r - 2], (meant - old) / go);
+                    var want = meant - pos[r - 1] + (meant - old) * saturate(length(off) / go);
+                    want = normalizesafe(want, ahead);
+                    float most = min(go, distance(pos[r - 1], pos[r - 2])) / (Stiff * max(girth[r], 0.01f));
+                    if (dot(want, ahead) < cos(min(most, PI)))
+                    {
+                        sincos(min(most, 1.2f), out float sn, out float cs);
+                        want = ahead * cs + normalizesafe(want - ahead * dot(want, ahead), normalize(meant)) * sn;
+                        pos[r] = pos[r - 1] + want * go;
+                    }
+                    else if (lengthsq(off) > 1e-6f)
+                        pos[r] = pos[r - 1] + want * go;
+                }
+                old = meant;
+            }
+            pos[rings - 1] = pos[rings - 2];
         }
 
         // ---- coming off --------------------------------------------------------------------------------------------------------------
-        /// <summary>
-        /// Hauls the strap in: the slack ends first, then it peels off the ball towards its ends, taut between there and the hand, and all of it runs together in the hand.
-        /// The knots, which lay close together at the cut, spread out evenly on the way: now the bend is somewhere else.
-        /// </summary>
-        void Reel()
+        /// <summary>What a half as a whole does while it is hauled in: it peels off the ball towards its end, the end flies after it, and all of it runs onto the skein.</summary>
+        void Haul(ref Half b)
         {
-            for (int k = 0; k < s.n; k++)
-            for (int h = 0; h < 2; h++)
+            float t = pull;
+            b.off = lerp(max(b.slack, 0.3f), b.reach, Soft(t / 0.54f));
+            b.wound = min(b.off * 0.999f, b.reach * Skein.Wound(t));
+            b.tail = Soft((t - 0.48f) / 0.34f);
+            float v = s.cutV + b.far * b.off / s.Half,
+                size = Skein.Radius(t);
+            b.edge = s.Core(0, v);
+            var up = b.up = normalize(b.edge);
+            b.ahead = normalize(s.Core(0, v - b.far * 0.03f) - s.Core(0, v + b.far * 0.03f));
+            b.come = normalizesafe(hand - b.edge, b.ahead);
+            b.axis = normalizesafe(s.across - b.come * dot(s.across, b.come), up);
+            b.contact = cross(b.come, b.axis) * size;
+            // the end flies in on an arc
+            b.moved = (hand + b.contact - b.edge) * b.tail + (up * 0.30f + s.across * (b.far * 0.22f)) * sin(b.tail * PI);
+            b.edge += b.moved;
+            b.start = hand + b.contact;
+            float air = distance(b.start, b.edge);
+            b.bend1 = b.start - b.come * (air * 0.34f);
+            b.bend2 = b.edge + b.ahead * (air * 0.30f * (1 - b.tail)) + up * (0.03f + 0.04f * air);
+        }
+
+        /// <summary>Where a strand is l metres from its cut end on its way to the skein. p: where it would be if nobody pulled, go: how much of that is over. turn: sine and cosine of where it lies in the bundle.</summary>
+        float3 Reel(int k, in Half b, float l, float3 p, float go, float2 turn, NativeArray<float> girth, int r)
+        {
+            float size = Skein.Radius(pull),
+                u = U(k),
+                thin = lerp(0.50f, 1, b.tail),
+                thick = girth[r];
+            float3 q;
+            if (l < b.wound)
             {
-                float late = Lay.Odd(s.id, k, 9) * 0.10f + (h == 0 ? 0 : 0.04f),
-                    t = saturate((pull - late) / (1 - 0.14f)),
-                    reach = knots[At(k, h, 0)].left,
-                    off = reach * 1.06f * smoothstep(0.02f, 0.66f, t), // so much of it has left the ball
-                    tip = smoothstep(0, 0.46f, t),
-                    tail = t < 0.60f ? 0 : smoothstep(0.60f, 1, t),
-                    even = smoothstep(0, 0.35f, t),
-                    side = h == 0 ? -1 : 1;
-                float turn = Lay.Odd(s.id, k, 10) * 6.28f;
-                // the place where it is coming off just now, and which way it lies there
-                float v = clamp(s.cutV + side * min(off, reach) / s.Half, -1, 1);
-                var edge = Lie(k, v, out _, out _);
-                var up = normalize(edge);
-                var on = normalizesafe(edge - Lie(k, v - side * 0.06f, out _, out _), s.along * side);
-                var root = lerp(edge, hand, tail);
-                for (int r = 0; r < rings; r++)
-                {
-                    var i = At(k, h, r);
-                    var n = knots[i];
-                    float x = 1 - r / (rings - 1f);
-                    n.left = reach * lerp(pow(x, 1.8f), x, even);
-                    if (n.left < off)
-                    {
-                        float w = saturate(n.left / max(off, 0.05f)); // 0 at the tip, 1 where it still holds
-                        var end = lerp(lerp(n.pos, n.rest, 0.2f), hand, tip);
-                        float far = distance(root, end);
-                        var near = lerp(end, root, 0.3f) + up * (0.06f + 0.16f * far) * (1 - tail);
-                        var down = root - on * (0.34f * far) * (1 - tail) + up * (0.05f * far * (1 - tail)); // it comes down flat onto the ball
-                        var p = lerp(lerp(lerp(end, near, w), lerp(near, down, w), w), lerp(lerp(near, down, w), lerp(down, root, w), w), w);
-                        // a wave runs along it, and the strands wind around each other on the way
-                        float calm = w * (1 - w) * 4 * (1 - tail),
-                            wave = sin(w * 7 - t * 17 + s.id) * 0.13f * calm;
-                        var bundle = s.across * sin(turn + w * 4) + s.at * cos(turn + w * 4);
-                        p += s.across * wave + up * (wave * 0.6f) + bundle * (0.035f * (1 - w) + 0.07f * calm);
-                        n.goal = p;
-                        n.free = 1;
-                        n.was = n.pos;
-                        n.pos = lerp(n.pos, p, 1 - exp(-dt * lerp(26, 60, t)));
-                    }
-                    else if (n.free <= 0)
-                        n.pos = n.rest = Lie(k, s.cutV + side * n.left / s.Half, out _, out _);
-                    knots[i] = n;
-                }
-                for (int r = 1; r < rings - 1; r++) // no corners
-                {
-                    var i = At(k, h, r);
-                    var n = knots[i];
-                    if (n.free <= 0)
-                        continue;
-                    n.pos = lerp(n.pos, (knots[i - 1].pos + knots[i + 1].pos) * 0.5f, 0.45f * even);
-                    knots[i] = n;
-                }
+                // the last piece of it lies on the skein already and slips under the next turn
+                float a = min((b.wound - l) / max(size, 0.03f), 2.2f);
+                sincos(a, out float sn, out float cs);
+                q = hand + (b.contact * cs + b.come * (size * sn)) * ((1 - 0.16f * a) * sqrt(1 - u * u * 0.38f)) + b.axis * (u * size * 0.62f);
+                girth[r] = thick * 0.5f * (1 - smoothstep(0.9f, 1.4f, a)) * (1 - smoothstep(Skein.Full - 0.04f, Skein.Full + 0.04f, pull)); // it ends in there, and at last all of it is inside
             }
-            busy[0] = 1;
+            else
+            {
+                float x = (l - b.wound) / max(b.off - b.wound, 0.01f),
+                    wide = x * x * (3 - 2 * x) * (1 - b.tail);
+                q = Bezier(b.start, b.bend1, b.bend2, b.edge, x);
+                // flat where it comes off, round in the air, and a wave runs along it
+                sincos(x * 3, out float sn, out float cs);
+                float air = 4 * x * (1 - x);
+                float together = 1 - 0.8f * b.tail * Soft(x * 3); // the ends fly in as one tuft
+                q += lerp(b.axis * (u * size * 0.62f * together), s.across * (u * s.HalfWidth(0.5f) * together), wide);
+                q += (s.across * (turn.y * cs - turn.x * sn) + b.up * (turn.x * cs + turn.y * sn)) * (0.045f * (1 - wide) * min(1, x * 6) * together);
+                q += s.across * (0.07f * air * sin(x * 6 - pull * 15 + s.id + b.far * 0.5f));
+                girth[r] = thick * lerp(0.5f, 1, wide);
+                q = lerp(q, p + b.moved, Soft((x - 0.7f) / 0.3f) * (1 - b.tail)); // where it still lies on the ball, every strand has its own place
+            }
+            girth[r] = lerp(thick, girth[r], go);
+            // on the way to the hand, too, it goes around the head
+            q = lerp(p, q, go);
+            var e = q - eye;
+            float m = length(e);
+            return m < 0.85f ? eye + normalizesafe(e, normalize(p)) * (0.5f + 0.35f * pow(m / 0.85f, 0.85f / 0.35f)) : q; // without a kink
+        }
+
+        /// <summary>Another strap lies over this place: a frayed end there would only stick out through it.</summary>
+        bool Buried(float3 p)
+        {
+            float high = length(p);
+            for (int i = range.x; i < range.x + range.y; i++)
+            {
+                var b = all[near[i]];
+                if (b.on && !b.cut && b.grow > 0.5f && b.Covers(p / high, high))
+                    return true;
+            }
+            return false;
         }
 
         // ---- tubes -------------------------------------------------------------------------------------------------------------------------
-        float3 Now(Knot n) => pull >= 0 ? n.pos : lerp(n.was, n.pos, part);
-
-        void Wrap(int k)
+        void Wrap(int k, int h, in Half b, NativeArray<float3> pos, NativeArray<float> left, NativeArray<float> girth, NativeArray<float> free)
         {
-            float phase = Lay.Phase(s.id, k),
-                girth = lerp(0.94f, 1.05f, Lay.Odd(s.id, k, 8));
-            bool cut = cutFor[k] >= 0 || pull >= 0;
-            for (int h = 0; h < 2; h++)
+            float side = h == 0 ? 1 : -1; // which way the end points, along the strap
+            bool cut = cutFor[k] >= 0 || since >= 0 || pull >= 0;
+            int first = max(0, rings - moving);
+            int at = k * 2 + h;
+            float3 up = default,
+                way = default;
+            for (int r = first; r < rings; r++)
             {
-                float side = h == 0 ? 1 : -1; // which way the tip points
-                var before = Now(knots[At(k, h, 0)]);
-                var up = normalize(before);
-                int o = At(k, h, 0) * sides;
-                float3 pos = before,
-                    way = s.along;
-                float radius = 0,
-                    along = 0;
-                for (int r = 0; r < rings; r++)
-                {
-                    var n = knots[At(k, h, r)];
-                    pos = Now(n);
-                    var next =
-                        r < rings - 1 ? Now(knots[At(k, h, r + 1)])
-                        : cut ? pos
-                        : Now(knots[At(k, 1 - h, rings - 2)]);
-                    var go = normalizesafe(next - before, way * side) * side;
-                    // a round strand cannot bend tighter than it is thick
-                    way = r == 0 ? go : normalizesafe(lerp(way, go, saturate(distance(pos, before) / (radius * 0.8f))), go);
-                    if (n.free <= 0)
-                        up = normalize(pos);
-                    up = normalizesafe(up - way * dot(up, way), normalize(pos));
-                    float v = s.cutV - side * n.left / s.Half;
-                    along = s.cutV * s.Half - side * n.left;
-                    radius = s.Radius(v) * girth * (1 - 0.07f * strain * (cut ? 0 : 1));
-                    if (pull >= 0)
-                        radius *= lerp(1, 0.62f, smoothstep(1.6f, 0.2f, distance(pos, hand)));
-                    var vert = new Vert
-                    {
-                        pos = pos,
-                        along = new half4((half3)way, (half)radius),
-                        up = new half4((half3)up, (half)lerp(n.light, 1, saturate(n.free * 5))),
-                        way = float2(along, n.free),
-                    };
-                    for (int j = 0; j < sides; j++)
-                        verts[o++] = vert;
-                    before = pos;
+                var p = pos[r];
+                if (r >= rings - 2 && !cut)
+                { // both halves must agree on the place where they meet, or the light shines through
+                    way = normalize(Lies(k, 1, 0.04f, abs(1 - s.cutV) * s.Half) - Lies(k, 0, 0.04f, abs(1 + s.cutV) * s.Half));
                 }
-                Fray(k, h, pos, way, up, radius, along, phase, side, cut);
-            }
-        }
-
-        /// <summary>At the cut the three plies come apart.</summary>
-        void Fray(int k, int h, float3 end, float3 way, float3 up, float radius, float along, float phase, float side, bool cut)
-        {
-            int o = (s.n * 2 * rings + (k * 2 + h) * 3 * Tuft) * sides;
-            float open = pull >= 0 ? 1
-                : cut ? smoothstep(0, 0.22f, cutFor[k] + 0.02f)
-                : 0,
-                len = lerp(0.055f, 0.105f, Lay.Odd(s.id, k, 11 + h)) * (0.4f + 0.6f * open);
-            var out2 = cross(way, up);
-            for (int p = 0; p < 3; p++)
-            {
-                float a = phase + s.turns * along + p * 2.0943951f,
-                    wide = lerp(0.30f, 0.85f, Lay.Odd(s.id, k * 3 + p, 13 + h)) * open;
-                var dir = up * cos(a) + out2 * sin(a);
-                for (int r = 0; r < Tuft; r++)
+                else
                 {
-                    float t = min(r / (Tuft - 2f), 1);
-                    var pos = end + way * side * (len * t * (1 - 0.25f * wide * t) - radius * 0.35f) + dir * (radius * 0.52f + len * wide * t * t * 0.8f);
-                    var go = normalize(way * side * (1 - 0.5f * wide * t) + dir * (wide * t * 1.6f));
-                    var vert = new Vert
-                    {
-                        pos = cut ? pos : end,
-                        along = new half4((half3)(go * side), (half)(cut ? radius * lerp(0.50f, 0.62f, t) : 0)),
-                        up = new half4((half3)normalize(dir - go * dot(dir, go)), (half)1),
-                        way = float2(along + side * len * t, 1),
-                    };
-                    for (int j = 0; j < sides; j++)
-                        verts[o++] = vert;
+                    var (a, c) = (pos[max(min(r, rings - 2) - 1, 0)], pos[min(r + 1, rings - 2)]);
+                    way = normalizesafe(c - a, s.along * side) * side;
                 }
+                if (r == rings - 1 && cut)
+                    p = pos[r - 1] - way * (side * 0.05f); // the bottom of the frayed end
+                var out1 = normalize(p);
+                if (free[r] <= 0 || r == first)
+                    up = out1; // from there on it is carried along
+                up = normalizesafe(up - way * dot(up, way), out1);
+                float l = left[r],
+                    thick = girth[r] * (cut ? lerp(0.66f, 1, smoothstep(0, 0.09f, l)) : 1) * (pull >= 0 ? lerp(0.4f, 1, smoothstep(0, 0.12f, b.reach - l)) : 1),
+                    loosely = free[r];
+                var vert = new Vert
+                {
+                    pos = p,
+                    along = new half4((half3)way, (half)thick),
+                    up = new half4((half3)up, (half)(r == rings - 1 && cut ? 0.4f : lerp(Light(k, h, l / b.reach), 1, saturate(loosely * 5)))),
+                    way = float2(s.cutV * s.Half - side * l, loosely),
+                };
+                int o = ((rings - 1 - r) * Twines.Most * 2 + k * 2 + h) * sides;
+                for (int j = 0; j < sides; j++)
+                    verts[o++] = vert;
             }
+            float open =
+                pull >= 0 ? 1 - smoothstep(0.22f, 0.40f, pull)
+                : cut ? smoothstep(0, 0.10f, max(cutFor[k], since))
+                : 0;
+            ends[at] = float4(pos[rings - 1], cut && open > 0 && !Buried(pos[rings - 1]) ? girth[rings - 1] : 0);
+            ends[at + Twines.Most * 2] = float4(way * side, open);
+            ends[at + Twines.Most * 4] = float4(up, 1);
         }
     }
 }

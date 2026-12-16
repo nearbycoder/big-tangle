@@ -61,13 +61,16 @@ namespace BigTangle
             public Strap s;
             public float t,
                 time;
-            public Vector3 to,
-                from;
+            public Vector3 to;
             public int balls;
-            public bool used;
+            public bool used,
+                mine; // it comes to the player
         }
 
         readonly List<Pulled> flying = new();
+
+        /// <summary>How far the pull is that the player has made last, 0..1. 0: there is none.</summary>
+        public float Winding { get; private set; }
         static readonly List<Strap> near = new();
 
         /// <summary>How worried each side of the ball is, 0..1. Working one spot strains it.</summary>
@@ -218,6 +221,7 @@ namespace BigTangle
                     break;
                 Remesh(best);
             }
+            Winding = 0;
             for (int i = flying.Count - 1; i >= 0; i--)
                 Fly(flying[i], dt);
         }
@@ -371,7 +375,7 @@ namespace BigTangle
         }
 
         /// <summary>The strap comes off the ball. `extra` balls for a good run.</summary>
-        public void Pull(Strap s, Vector3 to, int extra, float time = 0.42f, float noise = 1)
+        public void Pull(Strap s, Vector3 to, int extra, float time = 0.5f, float noise = 1)
         {
             if (!s.on)
                 return;
@@ -390,7 +394,7 @@ namespace BigTangle
             f.t = 0;
             f.time = time;
             f.to = to - Centre;
-            f.from = s.Point(0, s.cutV, 0.3f);
+            f.mine = Player.I && (to - Player.I.Eye).sqrMagnitude < 1.21f;
             f.balls = 5 + extra;
             var at = (Vector3)(s.at * 8.8f) + Centre;
             Tension.Add((0.35f + Tight(5)) * noise, Strain(at, 0.02f * noise));
@@ -404,24 +408,25 @@ namespace BigTangle
                 return;
             f.t += dt / f.time;
             if (f.t < 1)
+            {
+                if (f.mine)
+                    Winding = max(Winding, f.t);
                 return;
+            }
             f.used = false;
-            // the bundle bursts in front of the hands
-            var back = f.from - f.to;
-            var far = back.magnitude;
-            back = far < 0.01f ? (Vector3)f.s.at : back / far;
-            var at = f.to + back * min(Gather, far * 0.5f);
+            // the twine has wound itself up into a ball, which bursts
+            if (!straps.Winds(f.s, out var wound))
+                wound = f.to;
+            var at = (Vector3)wound + Centre;
             for (int i = 0; i < f.balls; i++)
             {
-                var off = UnityEngine.Random.insideUnitSphere;
-                Loose.I.Spawn(Mat.Twine, at + off * 0.28f + Centre, off * 1.9f - back * 1.1f + Vector3.up * 1.3f);
+                float y = 1 - 2 * (i + 0.5f) / f.balls,
+                    a = i * 2.3999632f + f.s.id;
+                var off = new Vector3(Mathf.Cos(a) * Mathf.Sqrt(1 - y * y), y, Mathf.Sin(a) * Mathf.Sqrt(1 - y * y));
+                Loose.I.Spawn(f.s, at + off * (Skein.Size * 0.9f), off * 1.9f + (Vector3)f.s.at * 0.5f + Vector3.up * 1.5f, f.mine);
             }
-            Fx.Lint(at + Centre, Straps.ColorOf(f.s), 10);
-            Sfx.Play("jump", at + Centre, 0.35f, 1.3f);
+            Fx.Burst(f.s, at);
         }
-
-        /// <summary>The twine runs together that far in front of the hands.</summary>
-        public const float Gather = 0.6f;
 
         /// <summary>Digs. radius is the bite of the tool, power its strength against the hardness of what it meets, tool the hardest material it can handle (see MatDef.tool).</summary>
         public DigResult Dig(Vector3 world, float radius, float power, int tool, Vector3 towards, float noise = 1, float yield = 1)

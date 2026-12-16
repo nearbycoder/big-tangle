@@ -96,7 +96,7 @@ namespace BigTangle
             Check(string.Join(",", now.items) == string.Join(",", was.items), "belongings");
             Check(Game.I.Econ.Stock("pins") == 3 && Game.I.Econ.Stock("rocket_1") == 2, "things in the belt");
             Check(now.cats[0] == 3 && now.cats[4] == 1 && now.dillos[1] == 2, "staff");
-            Check(now.basket[0] == 7 && now.basket[3] == 4, "basket");
+            Check(was.basket[0] >= 7 && now.basket[0] == was.basket[0] && now.basket[3] == 4, "basket"); // what was pulled to the eyes has come into it
             Check(Ball.I.pins.Count == 1, "the pin is still in");
             Check(Mathf.Abs(now.tension - was.tension) < 4, "tension");
             yield return Wait(1);

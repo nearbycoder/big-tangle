@@ -5,11 +5,27 @@ using static Unity.Mathematics.math;
 namespace BigTangle
 {
     /// <summary>
-    /// Which strap the next press works on. Everything that helps the player find it (the marks on the ball, the crosshair, the shears, the touch buttons) asks here.
-    /// There is one strap for each button, Whole for the left and Slack for the right, and Target is the one of the two the player would go for now.
+    /// Which strap the next press works on. Everything that helps the player find it (the marks on the ball, the crosshair, the words, the list, Dot, the shears, the touch
+    /// buttons) asks here, after this has run, so all of them say the same in the same frame. The rules:
+    /// There is one target. A loose strap comes first; whoever has pulled a few may go for another one by looking straight at it. The target stays what it is until it is gone,
+    /// far off, or until the crosshair has moved onto something else and rested there for a moment, or looks straight at another strap for longer. Right after a pull there is none, so that nobody looks at the next one
+    /// through the one that is flying off.
     /// </summary>
     public sealed partial class Hands
     {
+        /// <summary>What every sign says at the moment.</summary>
+        public enum Sign
+        {
+            None,
+            Snip,
+            Pull,
+        }
+
+        public Sign Says =>
+            Target == null ? Sign.None
+            : Target.cut ? Sign.Pull
+            : Sign.Snip;
+
         /// <summary>The strap the next press works on, or null: a whole one gets snipped (left), a cut one comes off (right).</summary>
         public Strap Target { get; private set; }
 
@@ -20,9 +36,21 @@ namespace BigTangle
         /// <summary>How far the target is from the crosshair, in degrees. 0: exactly under it.</summary>
         public float TargetAway { get; private set; }
 
-        /// <summary>What the left button would snip and what the right button would pull. Null: nothing there.</summary>
-        public Strap Whole => whole.s;
+        /// <summary>The whole strap that the left button would snip now, or null.</summary>
+        public Strap Whole => Target is { cut: false } ? Target : null;
+
+        /// <summary>The loose strap that the right button would pull, or null. It may be in reach although the target is another one.</summary>
         public Strap Slack => slack.s;
+
+        /// <summary>Somebody who has not pulled this many straps yet gets no second one to cut before the loose one is off.</summary>
+        public const int Lessons = 3;
+        bool Learning => S.stats.straps < Lessons;
+
+        /// <summary>Goes up by one whenever the left button was pressed although a loose strap wants to be pulled. The signs jump then.</summary>
+        public int Nudges { get; private set; }
+
+        /// <summary>A strap has just come off and is still flying: there is no target for a moment.</summary>
+        public bool Clearing => clearing > 0;
 
         /// <summary>The strap to walk to when there is no target, or null, and the place on it that is easiest to reach.</summary>
         public Strap Next { get; private set; }
@@ -73,16 +101,37 @@ namespace BigTangle
         const float Outside = 8.6f,
             Slop = 0.45f; // a strap that is the target already may be a little farther away
 
-        /// <summary>How much farther than others the strap of the last frame may be. What the shears could reach the hand can pull, and its loose ends hang towards the player.</summary>
-        float Grace(Strap s, Strap last) =>
-            s != last && s != Target ? 0
-            : s.cut ? 1.2f
-            : Slop;
-
         // ---- the target -------------------------------------------------------------------------------------------------------------------
+        const float Moved = 7, // degrees: so far the crosshair has to go before it means another strap
+            Passed = 25, // on the way: so far the target has to be behind
+            Dwell = 0.12f, // seconds it has to rest there
+            Sure = 34, // degrees: within these the target stays
+            Beside = 16, // the crosshair looks straight at another strap, and the target is as far off as this:
+            Stare = 0.7f; // somebody who stands still like that for so long means the one he looks at
+
+        /// <summary>What the crosshair is on instead of the target, and for how long. Yarn to dig counts too.</summary>
+        Strap rival;
+        float rivalFor,
+            lapse, // how long nobody has looked at the whole target while a loose one is waiting
+            clearing,
+            turning; // degrees per second
+        static readonly Strap Yarn = new() { id = -1, on = false };
+
+        /// <summary>Where on the ball the crosshair was when the target was chosen, or the last time it was on it.</summary>
+        Vector3 restAt,
+            lookWas;
+
+        /// <summary>The place on the whole target, across and along, and how much of a jump is still to be made up for.</summary>
+        float2 uv,
+            uvWas,
+            slip;
+        Strap uvOf;
+        static readonly Unity.Profiling.ProfilerMarker Picking = new("Choose");
+
         /// <summary>Picks the target anew. dt below 0: the hands are busy, nothing is picked.</summary>
         void Choose(float dt)
         {
+            using var cost = Picking.Auto();
             if (!Controls.Cut)
                 spent = false;
             bool busy = dt < 0 || Carrying || Cocoon.I && Cocoon.I.Hush;
@@ -90,7 +139,7 @@ namespace BigTangle
             if (busy)
             {
                 whole = slack = default;
-                biting = null;
+                biting = rival = null;
                 again = false;
                 Publish(null, default, -1);
                 return;
@@ -98,60 +147,231 @@ namespace BigTangle
             float3 eye = P.Eye - Ball.Centre,
                 look = P.Look;
             bool outside = length(eye) > Outside;
+            clearing -= dt;
+            turning = dt > 0 ? Vector3.Angle(lookWas, P.Look) / dt : 0;
+            lookWas = P.Look;
             See(eye, look, outside);
             var prey = Hittables.Aim(P.Eye, P.Look, Reach);
             AtPrey = prey != null && Before(prey);
-            bool near = HasSeen && Seen.dist < Reach + (Seen.strap != null && Seen.strap == whole.s ? Slop : 0),
-                silk = HasSeen && Seen.dist < E.PullReach && Seen.strap == null && Seen.mat == Mat.Silk;
-            Digging = near && Seen.strap == null && Missing(Seen.mat) == null;
             closeN = -1;
-            Hit same;
+
+            // what the crosshair is on, and whether that is meant
+            var mine = Target is { on: true } ? Target : null;
+            bool near = HasSeen && Seen.dist < (Seen.strap is { cut: true } ? E.PullReach : Reach) + (Seen.strap != null && Seen.strap == mine ? Slop : 0),
+                wool = near && Seen.strap == null && Missing(Seen.mat) == null,
+                silk = HasSeen && Seen.dist < E.PullReach && Seen.strap == null && Seen.mat == Mat.Silk;
+            var other =
+                wool ? Yarn
+                : near && Seen.strap != mine ? Seen.strap
+                : null;
+            bool walks = P.Velocity.sqrMagnitude > 0.25f, // things pass under the crosshair then, that does not mean much
+                sweeps = other == Yarn && biting == null && Controls.Cut && !Controls.CutDown && mine is not ({ cut: true } or { begun: true }), // with a rake, past the straps
+                moved = sweeps || (walks && mine != null ? Vector3.Angle(TargetAt - P.Eye, P.Look) > Passed : Vector3.Angle(restAt - P.Eye, P.Look) > Moved),
+                rests = other != null && other == rival && turning < 80;
+            rivalFor = rests ? rivalFor + dt : 0;
+            rival = other;
+            bool eager = gaveWait <= 0 || moved && !Learning, // a click too many for the last strap, or already one for the next?
+                stares =
+                    !walks
+                    && mine is { cut: false, begun: false }
+                    && other is { cut: false }
+                    && rivalFor > Stare
+                    && Vector3.Angle(TargetAt - P.Eye, P.Look) > Beside,
+                asks = Controls.CutDown && eager && !Learning, // pressed right on another one: that one is meant
+                goes = other != null && (sweeps || stares || moved && (rivalFor > Dwell || Controls.CutDown && eager) || asks && mine is { cut: true });
+
+            // the loose one
             if (silk)
                 slack = default;
-            else if (HasSeen && Seen.strap is { cut: true } s && Seen.dist < E.PullReach)
-                slack = Under(s);
-            else
-                slack = Best(eye, look, true, slack.s, outside);
+            else if (goes && other.cut && Handhold(other, eye, look, out var other2))
+                slack = other2;
+            else if (slack.s is not { on: true, cut: true } || !Handhold(slack.s, eye, look, out slack) || slack.away > (Learning ? 50 : 42))
+                slack = Best(eye, look, true, outside);
+            bool dug = digs;
+            bool first = slack.s != null && (Learning || !moved && !(goes && asks)); // it comes first
+
+            // the whole one
+            Hit same;
             if (swing >= 0 && !struck && biting is { on: true, cut: false } && Follow(biting, eye, look, 50, out same, 0.8f))
                 whole = same;
             else if (AtPrey || Special != "auto")
                 whole = default;
-            else if (
-                Controls.CutDown
-                && Target is { on: true, cut: false } t
-                && !(near && Seen.strap is { cut: false } o && o != t)
-                && Follow(t, eye, look, 60, out same, 0.8f)
-            )
+            else if (goes && !first && !other.cut)
             {
-                whole = same; // the finger was already on its way
-                Digging = false; // even if the wool has come into reach just now
+                Digging = other == Yarn;
+                whole = Digging ? default : Under(other);
             }
-            else if (Digging)
+            else if (mine is { cut: false } && Keep(mine, eye, look, out same))
+            { // with a loose one in reach somebody has to look at it
+                lapse = slack.s == null || Controls.CutDown || Seen.strap == mine && near || Controls.Cut && mine.begun ? 0 : lapse + dt;
+                whole = lapse > (mine.begun ? 0.6f : Dwell) ? default : same;
+            }
+            else if (mine != null && mine == slack.s || first || spent)
+            {
                 whole = default;
-            else if (Controls.Cut && whole.s is { on: true, cut: false, begun: true } && Follow(whole.s, eye, look, 5, out same))
-                whole = same; // nobody holds the crosshair perfectly still while working
-            else if (near && Seen.strap is { cut: false } w)
-            {
-                if (whole.s == null || whole.s == w || !whole.s.on || whole.s.cut || !Follow(whole.s, eye, look, 1.5f, out same))
-                    same = Under(w); // on the edge between two the old one stays
-                whole = same;
+                Digging = wool && !first && spent;
             }
-            else if (spent || whole.s == null && Controls.Cut && !Controls.CutDown && E.Tier("rake") > 0)
-                whole = default; // sweeping with a rake does not stray into the twine
             else
-            {
-                whole = Best(eye, look, false, whole.s, outside);
-                if (!near && HasSeen && Seen.strap != null && whole.away > 14)
-                    whole = default; // still on the way to the one in the crosshair
-            }
-            if (whole.s != null)
-                whole = AtCut(whole, eye, look);
-            bool rests = gaveWait > 0 && whole.s is not { begun: true }, // nothing new is begun now, so nothing new is marked
-                cutting = whole.s != null && !rests && (Cutting || swing >= 0 && !struck && biting != null),
-                pull = slack.s != null && (Controls.Take || rests || !cutting && (whole.s == null || slack.away < whole.away + (slack.s == Target ? 8 : 4)));
+                whole = Anew(eye, look, outside, near, wool, dug);
+
+            bool pull = slack.s != null && whole.s == null && !Digging || slack.s != null && Controls.Take;
+            if (Controls.Take && pull)
+                Digging = false;
+            if (pull)
+                whole = default;
             var g = pull ? slack : whole;
+            if (g.s != null && !g.s.cut)
+                g = whole = Settle(AtCut(g, eye, look), eye, look, dt);
+            if (g.s != null && (walks || g.s != mine || HasSeen && Seen.strap == g.s))
+                restAt = P.Eye + P.Look * (HasSeen ? Seen.dist : 2);
+            digs = Digging;
             Publish(g.s, g, dt);
         }
+
+        bool digs; // in the last frame
+
+        /// <summary>There is no target, or it is lost: the one the player was walking to, the one in the crosshair, or the best one around it.</summary>
+        Hit Anew(float3 eye, float3 look, bool outside, bool near, bool wool, bool dug)
+        {
+            if (clearing > 0)
+                return default;
+            Hit g = default;
+            if (!wool && Next is { on: true, cut: false } && Follow(Next, eye, look, Sure, out g, 1.4f) && !(g.dist > Reach && Controls.CutDown))
+                return g.dist < Reach ? g : default; // that one, in a moment
+            var way = NextAt - P.Eye;
+            if (
+                !wool
+                && Next != null
+                && !Controls.CutDown
+                && way.magnitude > Reach
+                && Vector3.Dot(P.Velocity, way.normalized) > 1
+                && Vector3.Angle(way, P.Look) < Sure
+            )
+                return default; // still walking towards it
+            Digging = wool;
+            if (wool || Controls.Cut && !Controls.CutDown && E.Tier("rake") > 0 && !(near && Seen.strap is { cut: false }))
+                return default; // sweeping with a rake does not stray into the twine
+            if (near && Seen.strap is { cut: false } w)
+                return dug && rivalFor < Dwell && !Controls.Cut ? default : Under(w); // at the edge of a hole
+            if (turning > 100 && !Controls.CutDown)
+                return default; // the head is on its way somewhere
+            g = Best(eye, look, false, outside);
+            return !near && HasSeen && Seen.strap != null && g.away > 14 ? default : g; // still on the way to the one in the crosshair
+        }
+
+        /// <summary>The target of the last frame, where it was marked, as long as the player can see and reach that.</summary>
+        bool Keep(Strap s, float3 eye, float3 look, out Hit g)
+        {
+            g = default;
+            if (s.grow < 0.6f)
+                return false;
+            if (HasSeen && Seen.strap == s && Seen.dist < Reach + Slop)
+            {
+                g = Under(s);
+                return true;
+            }
+            bool pressed = Controls.CutDown; // what was marked in that moment is what gets cut, even at the edge
+            float most = s.begun || pressed ? 50 : Sure,
+                slop = pressed ? 0.8f : Slop;
+            if (s == uvOf)
+            {
+                var p = s.Point(uvWas.x, uvWas.y);
+                float d = distance(p, eye),
+                    a = Away(p, eye, look);
+                if (closeN < 0)
+                    Around(eye, Mathf.Max(Reach, E.PullReach));
+                if (d < Reach + slop && a < most && Open(s, p, eye))
+                {
+                    g = At(s, p, eye, look);
+                    return true;
+                }
+            }
+            return Follow(s, eye, look, most, out g, slop);
+        }
+
+        static Hit At(Strap s, float3 p, float3 eye, float3 look) =>
+            new()
+            {
+                s = s,
+                at = (Vector3)p + Ball.Centre,
+                outward = normalize(p),
+                dist = distance(p, eye),
+                away = Away(p, eye, look),
+            };
+
+        /// <summary>The mark goes along with the eye, but it never jumps along the strap: it runs there.</summary>
+        Hit Settle(Hit g, float3 eye, float3 look, float dt)
+        {
+            float3 p = g.at - Ball.Centre;
+            var to = float2(clamp(Straps.Beside(g.s, p), -1, 1), clamp(Straps.Along(g.s, p), -1, 1));
+            if (g.s != uvOf)
+            {
+                uvOf = g.s;
+                uv = to;
+                slip = 0;
+            }
+            var jump = uv - to;
+            if (length(jump * float2(g.s.wid, g.s.len) * 0.5f) > 0.08f + 4 * dt)
+                slip += jump;
+            uv = to;
+            slip *= exp(-16 * dt);
+            if (lengthsq(slip) < 1e-5f)
+                slip = 0;
+            uvWas = to + slip;
+            return lengthsq(slip) == 0 ? g : At(g.s, g.s.Point(uvWas.x, uvWas.y), eye, look);
+        }
+
+        /// <summary>Where a hand gets hold of a loose strap: in the middle of one of the halves as it hangs, where one begins to lie on the ball, or a bit farther back. Never in the gap, and rather on the long half than on a stump.</summary>
+        bool Handhold(Strap s, float3 eye, float3 look, out Hit g)
+        {
+            g = default;
+            if (!s.on || !s.cut || s.grow < 0.6f)
+                return false;
+            int at = 0;
+            float best = 999,
+                most = E.PullReach + 1.2f; // what the shears could reach the hand can pull, and its loose ends hang towards the player
+            for (int k = 0; k < 8; k++)
+            {
+                float3 p;
+                float less = 0;
+                if (k < 2)
+                {
+                    p = Ball.I.straps.Middle(s, k * 2 - 1, out var hangs);
+                    less = 16 * saturate(1 - hangs);
+                }
+                else
+                {
+                    int h = k % 2 * 2 - 1;
+                    float reach = abs(h - s.cutV) * s.len * 0.5f,
+                        v = s.cutV + h * lerp(min(1.1f, Hank.Most(s.Lay, h)), reach * 0.85f, (k - 2) / 2 * 0.5f) / (s.len * 0.5f);
+                    p = s.Point(0, v, 0.04f);
+                }
+                var n = normalize(p);
+                float d = distance(p, eye);
+                if (d > most || k > 1 && (dot(eye - p, n) < -0.35f * d || Ball.I.field.At(p + n * 0.06f) > 0))
+                    continue;
+                var w = (Vector3)p + Ball.Centre;
+                float a = Away(p, eye, look),
+                    score = a + (k < 2 ? less : 5 + (k - 2) / 2 * 4) + (s == heldBy && k == heldAt ? -12 : 0) + (Hud.Hides(w) ? 25 : 0) + (InGlove(w) ? 18 : 0);
+                if (score >= best)
+                    continue;
+                best = score;
+                at = k;
+                g = At(s, p, eye, look);
+            }
+            if (g.s == null)
+                return false;
+            heldBy = s;
+            heldAt = at;
+            return true;
+        }
+
+        Strap heldBy;
+        int heldAt; // which of the places below
+
+        /// <summary>Behind the own hand with the shears, nobody sees a sign there.</summary>
+        static bool InGlove(Vector3 world) =>
+            !HudFrame.Touch && HudFrame.Project(world, out var p) && p.x > HudFrame.W * 0.5f && p.x < HudFrame.W * 0.85f && p.y > HudFrame.H * 0.7f;
 
         /// <summary>Tells the world. What is published here is what Strike and Taking work on.</summary>
         void Publish(Strap s, in Hit g, float dt)
@@ -193,9 +413,7 @@ namespace BigTangle
             var d = distance(p, eye);
             if (d > Reach || dot(p - eye, look) < d * 0.6f || dot(eye - p, normalize(p)) < 0.1f)
                 return g;
-            g.at = (Vector3)p + Ball.Centre;
-            g.outward = normalize(p);
-            return g;
+            return At(g.s, p, eye, look);
         }
 
         /// <summary>How far across a strap a point lies, -1..1.</summary>
@@ -301,8 +519,8 @@ namespace BigTangle
         /// <summary>How far from the crosshair a strap may be: the closer, the farther.</summary>
         static float Cone(float dist, float reach) => Mathf.Lerp(44, 24, (dist - 1) / (reach - 1));
 
-        /// <summary>The best strap for one of the buttons: near the crosshair, within reach and in plain view. One that is begun wins over a new one, and the one of the last frame over both.</summary>
-        Hit Best(float3 eye, float3 look, bool cut, Strap last, bool outside)
+        /// <summary>The best strap for one of the buttons: near the crosshair, within reach and in plain view. One that is begun wins over a new one, and nobody wants one behind a panel.</summary>
+        Hit Best(float3 eye, float3 look, bool cut, bool outside)
         {
             if (!outside || lengthsq(eye) > 225)
                 return default;
@@ -316,7 +534,7 @@ namespace BigTangle
                     continue;
                 Nearest(close[i], eye, look, out var v, out var u);
                 var p = close[i].Point(u, v);
-                rough[i] = Worth(close[i], Away(p, eye, look), distance(p, eye), reach, last);
+                rough[i] = Worth(close[i], Away(p, eye, look), distance(p, eye), reach);
             }
             Hit best = default;
             float top = 1;
@@ -333,26 +551,24 @@ namespace BigTangle
                 if (k < 0)
                     break;
                 rough[k] = 99;
-                if (!Plain(close[k], eye, look, reach + Grace(close[k], last), out var g))
+                if (!Plain(close[k], eye, look, reach, out var g))
                     continue;
-                var w = Worth(g.s, g.away, g.dist, reach, last);
+                var w = Worth(g.s, g.away, g.dist, reach) + (Hud.Hides(g.at) ? 0.45f : 0);
                 if (w >= top || Physics.Linecast(P.Eye, Vector3.Lerp(g.at, P.Eye, 0.06f), 1 << Layers.Solid, QueryTriggerInteraction.Ignore))
                     continue;
                 top = w;
                 best = g;
             }
-            return best;
+            return cut && best.s != null && Handhold(best.s, eye, look, out var hold) ? hold : best;
         }
 
         /// <summary>Below 1: good enough to be the target. The smaller the better.</summary>
-        float Worth(Strap s, float away, float dist, float reach, Strap last)
+        static float Worth(Strap s, float away, float dist, float reach)
         {
-            if (dist > reach + Grace(s, last))
+            if (dist > reach)
                 return 9;
             var k = away / Cone(dist, reach);
-            if (k > (s == last ? 1.2f : 1))
-                return 9;
-            return k * 0.7f + dist / reach * 0.25f - (s.begun && !s.cut ? 0.35f : 0) - (s == last ? 0.22f : 0);
+            return k > 1 ? 9 : k * 0.7f + dist / reach * 0.25f - (s.begun && !s.cut ? 0.35f : 0);
         }
 
         static float Away(float3 p, float3 eye, float3 look)
@@ -479,15 +695,24 @@ namespace BigTangle
             vain;
         readonly float[] barred = new float[Straps.Count];
 
+        /// <summary>The search goes through all straps, a few in every frame, and remembers the ones that are closest. Only those are looked at carefully, one in a frame.</summary>
+        const int Short = 10;
+        readonly Strap[] list = new Strap[Short];
+        readonly float[] price = new float[Short];
+        int scan,
+            listed,
+            looked;
+
         void Aside()
         {
-            if (Next == null && goal == null)
+            if (Next == null && goal == null && scan == 0)
                 return;
             Next = goal = null;
             goalWait = 0;
+            scan = listed = looked = 0;
         }
 
-        /// <summary>No target: a few times a second, finds the strap to walk to and keeps it until it is reached or gone.</summary>
+        /// <summary>No target: looks for the strap to walk to and keeps it until it is reached or gone, or until the player clearly goes somewhere else.</summary>
         void Ahead(float dt)
         {
             if (!Guide.I || !Guide.I.WantsStraps || dt < 0)
@@ -495,57 +720,98 @@ namespace BigTangle
                 Aside();
                 return;
             }
-            if ((goalWait -= dt) > 0 && goal is { on: true })
-                return;
-            goalWait = 0.3f;
-            if (goal != null && (goalAt - P.Eye).sqrMagnitude < 8 && (vain += 0.3f) > 2)
-                barred[goal.id] = Time.time + 20; // in front of it and still no target: something is in the way
-            float3 eye = P.Eye - Ball.Centre;
-            Strap best = null;
-            Vector3 at = default;
-            float bc = 1e9f,
-                old = 1e9f;
-            foreach (var s in Ball.I.straps.All)
+            if (goal is { on: false })
             {
-                if (!s.on || s.grow < 0.95f || barred[s.id] > Time.time)
-                    continue;
-                var c = Cost(s, eye, out var p);
-                if (s == goal)
-                {
-                    old = c;
-                    goalAt = p;
-                }
-                if (c < bc)
-                {
-                    bc = c;
-                    best = s;
-                    at = p;
-                }
-            }
-            if (goal != null && old < bc + 5 && old < 1e8f)
-                best = goal;
-            else if (best != null && !P.BootsOn && !Free(at))
-            {
-                barred[best.id] = Time.time + 20;
-                best = null;
+                Next = goal = null;
                 goalWait = 0;
             }
-            else if (best != null)
-                goalAt = at;
-            if (best != goal)
-                vain = 0;
-            goal = Next = best;
+            if ((goalWait -= dt) <= 0)
+                Search(P.Eye - Ball.Centre);
+            Next = clearing > 0 ? null : goal;
             NextAt = goalAt;
         }
 
-        /// <summary>About how many metres of walking and looking a strap is away. Huge: not reachable at all.</summary>
-        float Cost(Strap s, float3 eye, out Vector3 at)
+        /// <summary>One more step of the search for a better goal.</summary>
+        void Search(float3 eye)
+        {
+            var from = Arrival(eye);
+            var all = Ball.I.straps.All;
+            if (scan < all.Count)
+            {
+                for (int n = goal == null ? 90 : 25; n > 0 && scan < all.Count; n--)
+                {
+                    var s = all[scan++];
+                    if (s.on && s.grow > 0.95f && barred[s.id] <= Time.time)
+                        Enlist(s, Cost(s, eye, from, false, out _));
+                }
+                return;
+            }
+            Strap best = null;
+            Vector3 at = default;
+            float cost = 1e9f;
+            if (looked < listed)
+            {
+                best = list[looked++];
+                cost = Cost(best, eye, from, true, out at);
+                if (cost > 1e8f || cost > price[looked - 1] + 2 && looked < listed)
+                    return; // covered: the next one, in the next frame
+                if (best != goal && !P.BootsOn && !Free(at))
+                {
+                    barred[best.id] = Time.time + 20;
+                    return;
+                }
+            }
+            scan = listed = looked = 0;
+            goalWait = 0.15f;
+            if (goal != null && (goalAt - P.Eye).sqrMagnitude < 8 && (vain += 0.3f) > 2)
+                barred[goal.id] = Time.time + 20; // in front of it and still no target: something is in the way
+            var old = goal == null || barred[goal.id] > Time.time ? 1e9f : Cost(goal, eye, from, true, out var still);
+            if (goal == null || old > 1e8f || best != null && best != goal && cost + 5 < old)
+            {
+                vain = 0;
+                goal = best;
+                goalAt = at;
+            }
+        }
+
+        /// <summary>Puts a strap on the short list, the closest ones first.</summary>
+        void Enlist(Strap s, float cost)
+        {
+            if (cost > 1e8f || listed == Short && cost >= price[Short - 1])
+                return;
+            int i = listed < Short ? listed++ : Short - 1;
+            for (; i > 0 && price[i - 1] > cost; i--)
+            {
+                price[i] = price[i - 1];
+                list[i] = list[i - 1];
+            }
+            price[i] = cost;
+            list[i] = s;
+        }
+
+        /// <summary>Where the eye will be if the player just walks on until the ball is there. Looking elsewhere: where it is.</summary>
+        float3 Arrival(float3 eye)
+        {
+            float3 f = P.Forward;
+            float b = dot(eye.xz, f.xz),
+                c = lengthsq(eye.xz) - Stand * Stand,
+                disc = b * b - c;
+            return P.BootsOn || c <= 0 || b >= 0 || disc <= 0 ? eye : eye + float3(f.x, 0, f.z) * (-b - sqrt(disc));
+        }
+
+        /// <summary>
+        /// About how many metres of walking and looking a strap is away. Huge: not reachable at all. from: where the player gets to without turning, so the strap that will
+        /// be in the crosshair there costs the least. careful: only places that can be seen.
+        /// </summary>
+        float Cost(Strap s, float3 eye, float3 from, bool careful, out Vector3 at)
         {
             at = default;
             var mid = s.at * 8.9f;
-            float best = 1e9f;
+            float best = 1e9f,
+                extra = -(s.cut || s.begun ? 4 : 0);
             if (!P.BootsOn && mid.y + Ball.Centre.y > 6)
                 return best;
+            float3 look = P.Look;
             for (int i = 0; i < 5; i++)
             {
                 float v = (i + 1) / 2 * (i % 2 == 0 ? 0.28f : -0.28f);
@@ -565,22 +831,20 @@ namespace BigTangle
                     var d0 = float2(Stand - rho, Player.Height - y); // from where they will stand, does it face them?
                     if (dot(d0, float2(rho, p.y)) < length(d0) * length(p) * 0.15f)
                         continue;
-                    var turn = acos(clamp(dot(normalizesafe(eye.xz), p.xz / rho), -1, 1));
-                    walk = turn * Stand + abs(length(eye.xz) - Stand) * 0.3f + abs(y - 1.9f) * 0.9f;
+                    var turn = acos(clamp(dot(normalizesafe(from.xz), p.xz / rho), -1, 1));
+                    walk = turn * Stand + abs(length(from.xz) - Stand) * 0.3f + abs(y - 1.9f) * 0.6f;
                 }
-                if (walk > best + 3)
-                    continue;
-                var d = p - eye;
-                float3 f = P.Forward;
-                var side = degrees(acos(clamp(dot(normalizesafe(d - (float3)P.Up * dot(d, P.Up)), f), -1, 1)));
-                walk += side / 45 + (side > 95 ? 3 : 0) - (s.cut || s.begun ? 4 : 0);
+                var off = Away(p, from, look);
+                walk += off / 9 + (off > 95 ? 3 : 0) + extra;
                 if (lengthsq((float3)(pulledAt - Ball.Centre) - p) < 7)
                     walk -= 1;
-                if (walk >= best || !s.cut && (Ball.I.field.At(p * 1.006f) > 0 || Top(normalize(p), out _) != s))
+                if (walk >= best || careful && !s.cut && (Ball.I.field.At(p * 1.006f) > 0 || Top(normalize(p), out _) != s))
                     continue;
                 best = walk;
                 at = (Vector3)p + Ball.Centre;
             }
+            if (careful && best < 1e8f && Hud.Hides(at))
+                best += 2.5f;
             return best;
         }
 

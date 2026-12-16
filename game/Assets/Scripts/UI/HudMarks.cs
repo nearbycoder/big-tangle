@@ -236,7 +236,7 @@ namespace BigTangle
                     far.text = m + " m";
                 }
                 Measure();
-                var k = pop.Tick(dt, 1, 2.8f, 0.38f) * (1 + Mathf.Max(0, 0.12f * Mathf.Sin(age * 9) * (1 - age * 0.5f)));
+                var k = pop.Tick(dt, 1, 2.8f, 0.38f) * (1 + Mathf.Max(0, 0.12f * Mathf.Sin(age * 9) * Mathf.Max(0, 1 - age * 0.5f)));
                 Scale(sign, k, k);
                 if (Mathf.Abs(Mathf.DeltaAngle(angle, shownAngle)) > 1.5f)
                 {
@@ -244,7 +244,7 @@ namespace BigTangle
                     sign.MarkDirtyRepaint();
                 }
             }
-            alpha = Mathf.MoveTowards(alpha, want, dt * 5);
+            alpha = s != null && Hands.I.Target != null ? 0 : Mathf.MoveTowards(alpha, want, dt * 5); // the mark on the strap takes over in the same frame
             Show(sign, alpha > 0.01f);
             sign.style.opacity = alpha;
             Echoes(dt);

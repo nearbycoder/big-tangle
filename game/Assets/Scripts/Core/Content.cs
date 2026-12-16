@@ -1596,15 +1596,26 @@ namespace BigTangle
             },
         };
 
+        /// <summary>The sign at the gate.</summary>
+        public const string Hello = "Big Tangle";
+
         // ---- Dot on the loudspeaker --------------------------------------------------------------------------------------
+        /// <summary>One of the lines for an occasion, with the names of the buttons in it.</summary>
+        public static string Line(string key, int nth = 0) =>
+            string.IsNullOrEmpty(key) || !Barks.TryGetValue(key, out var lines)
+                ? ""
+                : lines[nth % lines.Length].Replace("{cut}", Controls.Name("cut")).Replace("{take}", Controls.Name("take"));
+
         public static readonly Dictionary<string, string[]> Barks = new()
         {
-            ["start"] = new[] { "Morning. You're the new hire. That's the ball. Walk on up to it." },
+            ["start"] = new[] { "Morning. You're the new hire. That's the ball. Walk up to it." },
             ["walkup"] = new[] { "Go on, get up close. It doesn't bite. Find the marked strap." },
             ["twine"] = new[] { "See the marked strap? {cut}, three times." },
             ["cutready"] = new[] { "That one's loose. {take}, and off it comes." },
+            ["other"] = new[] { "{take}, hon. That's the other button." },
             ["firstoff"] = new[] { "That's one. Eleven more and I'll unlock the barn." },
             ["full"] = new[] { "Basket's full. Barn's the big red one.", "That basket's done. So is your back, I bet." },
+            ["fullearly"] = new[] { "Basket's full. Barn's still locked. Keep pulling." },
             ["needrake"] = new[] { "That's wool. Shears won't help you there. See Hank about a rake." },
             ["needhose"] = new[] { "Garden hose. You'll want a bigger rake for that." },
             ["needtape"] = new[] { "Cassette tape. That little rake's just going to play with it." },

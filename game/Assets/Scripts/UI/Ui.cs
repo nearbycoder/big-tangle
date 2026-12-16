@@ -214,9 +214,12 @@ namespace BigTangle
             }
         }
 
+        /// <summary>How long this frame is for the interface. It lives by the real clock, also while the game stands still; a film has a clock of its own.</summary>
+        static float Step => Time.captureFramerate > 0 ? 1f / Time.captureFramerate : Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+
         void Update()
         {
-            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            float dt = Step;
             curtainNow = Mathf.MoveTowards(curtainNow, curtainTo, curtainSpeed * dt);
             curtain.style.opacity = curtainNow;
             curtain.style.display = curtainNow > 0.001f ? DisplayStyle.Flex : DisplayStyle.None;

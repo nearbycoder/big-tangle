@@ -5,13 +5,14 @@ using UnityEngine;
 namespace BigTangle
 {
     /// <summary>Always knows what to do next and where: the line under the chore and the marker on the screen.</summary>
+    [DefaultExecutionOrder(-28)] // right after the hands have chosen, so that the list never talks about the last target
     public sealed class Guide : MonoBehaviour
     {
         public static Guide I { get; private set; }
 
         /// <summary>Where the marker points, or null.</summary>
         public Vector3? Target =>
-            Strap == null ? spot
+            Strap == null ? (atStraps && (Hands.I.Clearing || (Player.I.Eye - Ball.Centre).sqrMagnitude < 144) ? null : spot) // beside the ball there is no use in pointing at the ball
             : Hands.I.Target != null ? Hands.I.TargetAt
             : Hands.I.NextAt;
 
@@ -25,8 +26,15 @@ namespace BigTangle
         public Strap Strap => atStraps ? Hands.I.Target ?? Hands.I.Next : null;
         Vector3? spot;
         float wait,
-            hello;
-        bool atStraps;
+            hello,
+            talked; // how long ago Dot began her line
+        bool atStraps,
+            lesson; // the list goes through the job step by step
+        string said; // the last line of the lesson that Dot has said
+        int device = -1,
+            nudges;
+        string snip,
+            pull;
         List<Pocket> pockets;
         readonly Vector3[] ring = new Vector3[160];
 
@@ -50,10 +58,12 @@ namespace BigTangle
             if ((wait -= Time.deltaTime) <= 0)
             {
                 wait = 0.35f;
-                atStraps = false;
+                atStraps = lesson = false;
                 Think();
-                Coach();
             }
+            if (lesson)
+                Step = Lesson();
+            Coach();
         }
 
         void Think()
@@ -107,18 +117,33 @@ namespace BigTangle
                 return;
             }
             atStraps = c.deed is Deed.Pull or Deed.Run;
-            Set(c.id == "pull" && s.choreProgress < 2 ? Lesson(s.choreProgress < 1) : c.tip, Find(c.marker));
+            lesson = c.deed == Deed.Pull;
+            Set(lesson ? Lesson() : c.tip, Find(c.marker));
         }
 
-        /// <summary>The first two straps, one step at a time, in the words on the list.</summary>
-        static string Lesson(bool first)
+        static readonly string[] More = { "One more snip.", "One more snip.", "Two more snips.", "Three more snips." };
+
+        /// <summary>Snipping and pulling, one step at a time, in the words on the list. It says what the button under the crosshair says, in the same frame.</summary>
+        string Lesson()
         {
+            if (device != (int)Controls.Device)
+            {
+                device = (int)Controls.Device;
+                snip = "Snip this strap" + With("cut");
+                pull = "It's loose. Pull it off" + With("take");
+            }
             var h = Hands.I;
-            if (h.Target == null)
-                return first ? "Walk up to the marked strap." : "There's the next one. Same again.";
-            return h.Target.cut ? "It's loose. Pull it off" + With("take")
-                : h.Target.begun ? "Keep going till it goes slack."
-                : "Snip the marked strap" + With("cut");
+            bool first = Game.I.Save.choreProgress < 1;
+            return h.Says switch
+            {
+                Hands.Sign.Pull => pull,
+                Hands.Sign.Snip when h.Target.begun => More[Mathf.Min(Hands.Bites(h.Target), More.Length - 1)],
+                Hands.Sign.Snip => snip,
+                _ when h.Clearing => "Got it.",
+                _ => first ? "Walk up to the marked strap."
+                : h.Next != null ? "Go to the next marked strap."
+                : "Find another strap to snip.",
+            };
         }
 
         /// <summary>": left click" on a mouse, ": RT" on a pad. On a phone the button has the same name as the job.</summary>
@@ -130,28 +155,66 @@ namespace BigTangle
                 _ => ": " + Controls.Name(action) + ".",
             };
 
-        /// <summary>What Dot says during the first strap, each line when it is of use.</summary>
+        /// <summary>What Dot says during the first strap: each line when it is of use, and not a moment longer.</summary>
         void Coach()
         {
-            if (Game.I.Chores.Now is not { id: "pull" } || Game.I.Save.stats.straps > 1)
+            int done = Game.I.Save.stats.straps;
+            if (done > 2 || Game.I.Chores.Now is not { id: "pull" })
+            {
+                if (!string.IsNullOrEmpty(said))
+                    Over();
                 return;
-            hello += 0.35f;
-            if (Game.I.Save.stats.straps == 1)
+            }
+            var h = Hands.I;
+            hello += Time.deltaTime;
+            talked += Time.deltaTime;
+            bool old = said switch
+            {
+                "start" or "walkup" => h.Target != null,
+                "twine" => h.Says == Hands.Sign.Pull || done > 0,
+                "cutready" => done > 0,
+                "firstoff" => done > 1 || talked > 2.6f && h.Target is { begun: true }, // her panel hangs where the halves will
+                _ => false,
+            };
+            if (old)
+                Over();
+            if (h.Nudges - nudges >= 3)
+            {
+                nudges = h.Nudges;
+                Hud.I?.Part<HudTalk>()?.Drop();
+                Game.Bark("other");
+            }
+            if (h.Says != Hands.Sign.Pull)
+                nudges = h.Nudges;
+            if (done == 1)
                 Now("firstoff");
-            else if (Hands.I.Slack != null)
+            else if (done > 1)
+                return;
+            else if (h.Says == Hands.Sign.Pull)
                 Now("cutready");
-            else if (Hands.I.Target != null && hello > 2)
+            else if (h.Says == Hands.Sign.Snip)
                 Now("twine");
             else if (hello > 14)
                 Now("walkup");
+            else
+                said ??= "start";
+        }
+
+        /// <summary>What she is saying has been done.</summary>
+        void Over()
+        {
+            Hud.I?.Part<HudTalk>()?.Drop(Content.Line(said));
+            said = "";
         }
 
         /// <summary>Says it at once, whatever she was saying: a lesson that comes late is about something else.</summary>
-        static void Now(string key)
+        void Now(string key)
         {
-            if (Game.I.Save.barked.Contains(key))
+            if (said == key || Game.I.Save.barked.Contains(key))
                 return;
-            Hud.I?.Part<HudTalk>()?.Hush();
+            said = key;
+            talked = 0;
+            Hud.I?.Part<HudTalk>()?.Drop();
             Game.Bark(key);
         }
 

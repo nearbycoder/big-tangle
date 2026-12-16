@@ -3,6 +3,7 @@ using UnityEngine;
 namespace BigTangle
 {
     /// <summary>Walks on the ground, on the ball, under the ball. "Up" is wherever the Velcro Boots say it is.</summary>
+    [DefaultExecutionOrder(-40)] // after the things that carry the player, before everything that looks through their eyes
     public sealed class Player : MonoBehaviour
     {
         public static Player I { get; private set; }
@@ -293,7 +294,13 @@ namespace BigTangle
                 return step;
             if (into > 0)
                 Velocity -= inward * ((into - Mathf.Max(0, most)) / dt);
-            return step + inward * (most - into);
+            // who walks straight at it wants to stand there and not to slide along it, away from the strap in front
+            var along = Vector3.ProjectOnPlane(step - inward * into, Vector3.up);
+            along *=
+                0.9f
+                * cover
+                * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.75f, 0.92f, into / Mathf.Max(1e-5f, Vector3.ProjectOnPlane(step, Vector3.up).magnitude)));
+            return step + inward * (most - into) - along;
         }
 
         /// <summary>How much twine is in the way, 0..1: where the crosshair is, and at the height of the eyes where the feet are going.</summary>
@@ -303,8 +310,7 @@ namespace BigTangle
             if (!h)
                 return 0;
             var down = -I.Look.y;
-            if (down > 0.1f && (!h.HasSeen || h.Seen.dist * down > I.Eye.y - 0.1f))
-                return 0.5f; // the crosshair is on the ground
+            bool ground = down > 0.1f && (!h.HasSeen || h.Seen.dist * down > I.Eye.y - 0.1f); // somebody who looks at the ground may come closer
             if (h.HasSeen && h.Seen.strap == null && (h.Seen.point - Ball.Centre).magnitude < Hole)
                 return 0;
             float b = Vector3.Dot(eye, dir),
@@ -321,7 +327,7 @@ namespace BigTangle
             var side = Vector3.Cross(Vector3.up, p).normalized * 0.3f;
             var up = Vector3.Cross(p, side).normalized * 0.3f;
             float n = On(p) * 2 + On(p + side) + On(p - side) + On(p + up) + On(p - up);
-            return Mathf.InverseLerp(1.5f, 4.5f, n);
+            return Mathf.Min(ground ? 0.5f : 1, Mathf.InverseLerp(1.5f, 4.5f, n));
         }
 
         /// <summary>Yarn that lies deeper than this was dug out by somebody.</summary>

@@ -93,7 +93,7 @@ namespace BigTangle
             hints.style.left = 0;
             hints.style.right = 0;
             Show(hints, false);
-            kick.x = promptPop.x = signPop.x = 1;
+            kick.x = promptPop.x = signPop.x = wordPop.x = 1;
             Bus.OnDid += Did;
         }
 
@@ -160,10 +160,10 @@ namespace BigTangle
                             : Look.Throw,
                         _ => Look.Throw,
                     };
-                else if (hands.AtPrey && !(hands.Target is { cut: true } && hands.TargetAway < 1))
+                else if (hands.AtPrey && hands.Says != Hands.Sign.Pull)
                     l = Look.Hit;
-                else if (hands.Target != null && (!hands.Digging || hands.TargetAway < 10))
-                    l = hands.Target.cut ? Look.Pull : Look.Snip;
+                else if (hands.Says != Hands.Sign.None)
+                    l = hands.Says == Hands.Sign.Pull ? Look.Pull : Look.Snip;
                 else if (near)
                     l =
                         !hands.Digging ? Look.Missing
@@ -212,7 +212,7 @@ namespace BigTangle
         {
             bool on = look is Look.Snip or Look.Pull;
             since += dt;
-            signT = Mathf.MoveTowards(signT, on ? 1 : 0, dt * (on ? 9 : 7));
+            signT = Mathf.MoveTowards(signT, on ? 1 : 0, dt * (on ? 12 : 20));
             bool visible = signT > 0;
             Show(sign, visible);
             Show(arrow, visible && shownPull);
@@ -220,6 +220,7 @@ namespace BigTangle
             {
                 at = default;
                 shownStrap = null;
+                nudges = Hands.I.Nudges;
                 Show(thread, false);
                 hints.style.translate = new Translate(0, 0);
                 return;
@@ -257,19 +258,34 @@ namespace BigTangle
                     allBites = all;
                     sign.MarkDirtyRepaint();
                 }
+                if (hands.Nudges != nudges)
+                { // the wrong button: this one, and that way
+                    nudges = hands.Nudges;
+                    since = 0;
+                    signPop.x = 1.3f;
+                    signPop.v = 10;
+                    wordPop.v = 13;
+                }
                 var to = Vector2.zero;
                 if (hands.TargetAway > 1 && HudFrame.Project(hands.TargetAt, out var p))
                 {
-                    to = p - new Vector2(HudFrame.W, HudFrame.H) / 2;
-                    to.x = Mathf.Clamp(to.x, -HudFrame.W * 0.25f, HudFrame.W * 0.25f);
-                    to.y = Mathf.Clamp(to.y, -HudFrame.H * 0.25f, HudFrame.H * 0.17f);
-                    run ??= Hud.I.Part<HudRun>();
-                    if (run?.Covers is { } r && to.y + HudFrame.H / 2 + 110 > r.yMin && to.y + HudFrame.H / 2 - 60 < r.yMax)
-                        to.x = Mathf.Min(to.x, r.xMin - HudFrame.W / 2 - 64); // the tag of a run hangs there
-                    if (to.magnitude < 34)
-                        to = Vector2.zero;
+                    // on the rope, also when the head turns. Never behind a panel, and never out of the picture
+                    var mid = new Vector2(HudFrame.W, HudFrame.H) / 2;
+                    to = p - mid;
+                    to.x = Mathf.Clamp(to.x, -HudFrame.W * 0.4f, HudFrame.W * 0.4f);
+                    to.y = Mathf.Clamp(to.y, -HudFrame.H * 0.4f, HudFrame.H * 0.32f);
+                    to = Hud.Beside(new Rect(mid.x + to.x - 56, mid.y + to.y - 54, 112, 174)) - mid + new Vector2(56, 54);
+                    float m = to.magnitude;
+                    to *= Mathf.InverseLerp(14, 46, m); // close by it stays in the crosshair
                 }
-                at = shownStrap == null ? to : Vector2.Lerp(at, to, 1 - Mathf.Exp(-(s == shownStrap ? 22 : 13) * dt));
+                if (s != shownStrap)
+                    late = default;
+                else if ((hands.TargetAt - rope).sqrMagnitude > 0.1f)
+                    late += aimed - to; // to the other half of the strap it runs, it does not jump
+                aimed = to;
+                rope = hands.TargetAt;
+                late *= Mathf.Exp(-15 * dt);
+                at = aimed + late;
                 shownStrap = s;
             }
             if (popped < 0.4f || since < 0.5f)
@@ -284,6 +300,8 @@ namespace BigTangle
             Shift(arrow, at.x, at.y + 5 + 5 * Mathf.Sin(Time.unscaledTime * 8));
             sign.style.opacity = arrow.style.opacity = signT;
             hints.style.translate = new Translate(at.x, at.y);
+            var w = wordPop.Tick(dt, 1, 3.8f, 0.34f);
+            Scale(hints, w, w);
             var far = at.magnitude;
             if (far > 50 != aside)
             {
@@ -301,7 +319,11 @@ namespace BigTangle
 
         bool shownPull,
             aside;
-        HudRun run;
+        Vector2 aimed,
+            late;
+        Vector3 rope;
+        int nudges;
+        Spring wordPop;
 
         void Prompting(float dt)
         {
@@ -368,13 +390,28 @@ namespace BigTangle
                 }
                 shownHint = h;
             }
-            // whoever is cutting knows the button by now, and wants to see the cut
+            // whoever is cutting knows the button by now, and wants to see the cut. After a few straps the words only come when somebody hesitates
             busy -= dt;
-            bool show = h != "" && !quiet && !(busy > 0 && look == Look.Snip);
-            hintT = Mathf.MoveTowards(hintT, show ? 1 : 0, dt * (show ? 7 : 5));
+            bool sign = look is Look.Snip or Look.Pull;
+            pause = look == paused && busy <= 0 ? pause + dt : 0;
+            paused = look;
+            bool show = h != "" && !quiet && !(busy > 0 && look == Look.Snip) && (!sign || S.stats.straps < Known || pause > 3);
+            hintT = Mathf.MoveTowards(hintT, show ? 1 : 0, dt * (show ? 8 : 20)); // gone together with the picture
             Show(hints, hintT > 0);
             hints.style.opacity = hintT;
         }
+
+        /// <summary>After this many straps both buttons have been pressed often enough.</summary>
+        const int Known = 5;
+        float pause;
+        Look paused;
+
+        /// <summary>For the pilot: the picture and the word on the screen at the moment, "" while there is none.</summary>
+        public string Picture =>
+            signT <= 0 ? ""
+            : shownPull ? "pull"
+            : "snip";
+        public string Word => hintT > 0 ? shownHint ?? "" : "";
 
         Device Device = (Device)(-1);
         static readonly (string word, string action)[] Words = { ("cut", "cut"), ("take", "take"), ("use", "use") };
@@ -534,9 +571,9 @@ namespace BigTangle
                 float a = 90 + open / 2 + i * part + gap / 2,
                     b = a + part - gap;
                 if (pass == 0)
-                    Piece(p, r, a, b, left ? Ink : Fade(Ink, 0.55f), left ? 15 : 8);
-                else if (left)
-                    Piece(p, r, a, b, Cream, 7.5f);
+                    Piece(p, r, a, b, Ink, 15);
+                else
+                    Piece(p, r, a, b, left ? Cream : Tomato, 7.5f); // what is done stays red until the strap is loose
                 if (!left && i == allBites - bites - 1 && popped < 0.35f)
                 {
                     var f = popped / 0.35f;

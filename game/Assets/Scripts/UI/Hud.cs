@@ -226,6 +226,51 @@ namespace BigTangle
             }
             foreach (var p in Parts)
                 p.Tick(dt);
+            walls.Clear();
+            foreach (var p in Parts)
+                if (p is not (HudAim or HudMarks) && p.Covers is { width: > 1 } r)
+                    walls.Add(r);
+            if (HudFrame.Touch)
+                walls.Add(Rect.MinMaxRect(HudFrame.W - HudFrame.R - 420, HudFrame.H - HudFrame.B - 320, HudFrame.W, HudFrame.H)); // the thumb
+        }
+
+        readonly List<Rect> walls = new(16);
+
+        /// <summary>Does something of the interface lie over that place of the world? Nobody should be sent there.</summary>
+        public static bool Hides(Vector3 world)
+        {
+            if (I == null || !HudFrame.Project(world, out var p))
+                return false;
+            foreach (var r in I.walls)
+                if (r.Contains(p))
+                    return true;
+            return false;
+        }
+
+        /// <summary>Moves a box of the interface aside, as little as it takes, until it lies next to everything that is there.</summary>
+        public static Vector2 Beside(Rect box)
+        {
+            if (I != null)
+                for (int again = 0; again < 2; again++)
+                    foreach (var r in I.walls)
+                    {
+                        if (!r.Overlaps(box))
+                            continue;
+                        float l = box.xMax - r.xMin,
+                            t = box.yMax - r.yMin,
+                            w = r.xMax - box.xMin,
+                            h = r.yMax - box.yMin,
+                            least = Mathf.Min(Mathf.Min(l, w), Mathf.Min(t, h));
+                        if (least == l)
+                            box.x -= l;
+                        else if (least == w)
+                            box.x += w;
+                        else if (least == t)
+                            box.y -= t;
+                        else
+                            box.y += h;
+                    }
+            return box.position;
         }
 
         /// <summary>Paper confetti on the screen, at a place in interface units.</summary>

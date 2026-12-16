@@ -1,3 +1,4 @@
+using Unity.Collections;
 using Unity.Mathematics;
 using UnityEngine;
 using static Unity.Mathematics.math;
@@ -92,6 +93,8 @@ namespace BigTangle
         /// <summary>The colour of a kind as a whole, for dust and flying bits.</summary>
         public static Color Tone(int kind) => Color.Lerp(All[kind].tone, All[kind].odd, 0.33f);
 
+        public static Color Ply(int kind, bool odd) => odd ? All[kind].odd : All[kind].tone;
+
         /// <summary>Hands the table to the shaders.</summary>
         public static void Tell()
         {
@@ -123,6 +126,7 @@ namespace BigTangle
             wid,
             lift,
             cutV,
+            cutU,
             grow,
             damage,
             turns;
@@ -151,6 +155,18 @@ namespace BigTangle
             return lift + 0.085f * (1 - uu) - 0.10f * uu * uu - end * 0.55f;
         }
 
+        /// <summary>Does it lie over something in this direction from the centre, whose top is at `height`?</summary>
+        public bool Covers(float3 q, float height)
+        {
+            if (abs(dot(q, across)) * BallShape.R > wid * 0.5f || dot(q, at) < 0.9f)
+                return false;
+            float a = atan2(dot(q, along), dot(q, at)) * BallShape.R / Half;
+            if (abs(a) > 0.97f)
+                return false;
+            float c = asin(clamp(dot(q, across), -1, 1)) * BallShape.R / HalfWidth(a);
+            return abs(c) < 1 && Top(c, a) > height;
+        }
+
         public float3 Dir(float u, float v)
         {
             float a = v * len * 0.5f / BallShape.R,
@@ -171,68 +187,254 @@ namespace BigTangle
         public static float Phase(int id, int k) => frac((k + 1) * 0.381966f + id * 0.618034f) * 2 * PI;
     }
 
-    /// <summary>How a cut end stands off the ball: how long it is, how far it curls outwards, how heavy it hangs and how much it leans to one side.</summary>
-    public struct Curl
+    /// <summary>
+    /// In which order the strands of a strap give way. First a group around the place where the player looked at the first bite, then its neighbours on the side the shears
+    /// come from, out to that edge, then the others. So the ones that are through always lie together. Twine.shader works out the same.
+    /// </summary>
+    public readonly struct Order
     {
-        public float length,
-            turn,
-            weight,
-            lean;
+        readonly int n,
+            group;
+        readonly bool flip;
 
-        /// <summary>How long the slack end of a loose strap is, for an end that reaches `reach` metres from the cut to where it goes under.</summary>
-        public static float Slack(float reach) => clamp(reach * 0.52f, 0.55f, 1.25f);
+        /// <summary>The first strand of the group that goes first.</summary>
+        public readonly int Low;
 
-        /// <summary>
-        /// What a loose strap looks like, u across it. The strands that fall across the others on their way down (`over`: which side is up) stand off farther, so that
-        /// they lie over them like a curtain.
-        /// </summary>
-        public static Curl Loose(float reach, float u, float over) =>
-            new()
+        /// <summary>u: where the first bite comes, across the strap. flip: the shears come from the side of the last strand.</summary>
+        public Order(int n, float u, bool flip)
+        {
+            this.n = n;
+            this.flip = flip;
+            group = max(1, (int)round(n / 3f));
+            Low = clamp((int)round((u * 0.5f + 0.5f) * n - group * 0.5f), 0, n - group);
+        }
+
+        /// <summary>The strand that goes as number i.</summary>
+        public int this[int i]
+        {
+            get
             {
-                length = Slack(reach) * (1 + 0.15f * u * over),
-                turn = 1 + 0.6f * u * over,
-                weight = 1.5f,
-                lean = u * 0.35f,
-            };
+                if (i < group) // from the middle of the group outwards
+                    return Low + (group - 1) / 2 + ((i & 1) == 1 ? (i + 1) / 2 : -i / 2);
+                i -= group;
+                int above = Low + group;
+                if (flip)
+                    return above + i < n ? above + i : Low - 1 - (i - (n - above));
+                return i < Low ? Low - 1 - i : above + (i - Low);
+            }
+        }
+
+        /// <summary>How many strands are through at this damage.</summary>
+        public static int Through(int n, float damage) =>
+            damage >= 1 ? n
+            : damage < 0.004f ? 0
+            : clamp((int)round(damage * n), 1, n - 1);
+
+        /// <summary>The middle of the strands that go as numbers from..to, across the strap, -1..1. If they lie on both sides of the wound: the larger part of them.</summary>
+        public float Middle(int from, int to)
+        {
+            float best = 0,
+                sum = 0;
+            int most = 0,
+                many = 0,
+                low = 0,
+                high = 0;
+            for (int i = from; i < to; i++)
+            {
+                int k = this[i];
+                if (many > 0 && (k < low - 1 || k > high + 1))
+                    many = 0;
+                if (many == 0)
+                {
+                    sum = 0;
+                    low = high = k;
+                }
+                low = min(low, k);
+                high = max(high, k);
+                sum += k;
+                if (++many <= most)
+                    continue;
+                most = many;
+                best = sum / many;
+            }
+            return (best + 0.5f) / n * 2 - 1;
+        }
     }
 
-    /// <summary>Walks along a cut end from where it leaves the ball to its tip.</summary>
-    public struct SlackEnd
+    /// <summary>
+    /// One half of a loose strap as a whole: the line its middle follows from where the ball still holds it to its end, and how the strands lie around that line. It bends
+    /// in one plane, in one wide arc, from the way it lay into the way it hangs: down along the ball, a little away from it, or over itself if it stood upwards. The strands
+    /// gather into a hank of two layers on the way. Everything is a function of the time since the strap gave way, so it looks the same at every frame rate.
+    /// </summary>
+    public struct Hank
     {
-        float3 pos,
-            along,
-            up,
-            side;
-        Curl c;
-        float from,
-            low;
-        const float Ground = -8.4f + 0.10f;
-
-        public SlackEnd(float3 start, float3 along, float left, Curl c)
+        public struct Node
         {
-            pos = start;
-            up = normalize(start);
-            this.along = normalize(along - up * dot(along, up));
-            side = cross(this.along, up);
-            this.c = c;
-            from = max(left, 0.01f);
-            low = length(start);
+            public float3 pos,
+                side,
+                up;
         }
 
-        /// <summary>The next point, `left` metres before the tip.</summary>
-        public float3 Next(float step, float left)
+        public const int Nodes = 22;
+        public const float Rest = 60, // seconds after which nothing moves any more
+            Tight = 0.62f; // how close the strands come together
+        const float Ground = -8.4f + 0.12f;
+
+        /// <summary>So many metres of it are loose.</summary>
+        public float slack;
+        float arc, // so long is the bend
+            angle,
+            toward, // how far the width of the strap lies in the plane of the bend
+            step;
+        NativeArray<Node> nodes;
+
+        /// <summary>How much of this half could come loose if nothing lay across it.</summary>
+        public static float Most(in Lay s, float far)
         {
-            float x = saturate(1 - (left + step * 0.5f) / from),
-                a = c.turn * x * (0.55f + 0.45f * x) * 1.35f;
-            var d = along * cos(a) + (up * cos(c.lean) + side * sin(c.lean)) * sin(a);
-            d.y -= c.weight * x * (1 + max(0, along.y)); // what points upwards falls over
-            pos += normalizesafe(d, up) * step;
-            var r = length(pos);
-            var floor = lerp(low, max(low, 9.02f), saturate(x * 3));
-            if (r < floor)
-                pos *= floor / r;
-            pos.y = max(pos.y, Ground);
-            return pos;
+            float reach = abs(s.cutV - far) * s.Half;
+            return min(1.45f, max(reach - 0.26f * s.Half, reach * 0.5f));
         }
+
+        /// <summary>How much of this half can come loose: the straps that lie across it hold it down. far: which half, -1 or 1.</summary>
+        public static float Held(in Lay s, float far, NativeArray<Lay> all, NativeArray<int> near, int2 range)
+        {
+            float most = Most(s, far);
+            for (float l = 0.35f; l < most; l += 0.09f)
+            {
+                float v = s.cutV + far * l / s.Half;
+                for (int i = range.x; i < range.x + range.y; i++)
+                {
+                    var b = all[near[i]];
+                    if (!b.on || b.cut || b.grow < 0.5f)
+                        continue;
+                    int on = 0; // what only touches an edge does not hold it
+                    for (int side = -1; side <= 1; side++)
+                        if (b.Covers(normalize(s.Dir(side * 0.55f, v)), s.Top(side * 0.55f, v)))
+                            on += side == 0 ? 2 : 1;
+                    if (on > 1)
+                        return max(0.35f, l - 0.06f);
+                }
+            }
+            return most;
+        }
+
+        /// <summary>t: seconds since the strap gave way. held: see Held. room: Nodes of them, they are written here.</summary>
+        public Hank(in Lay s, float far, float held, float t, NativeArray<Node> room)
+        {
+            nodes = room;
+            slack = min(1.1f, held);
+            arc = angle = toward = 0;
+            float3 root = default,
+                up = default,
+                ahead = default,
+                over = default;
+            float fold = 0;
+            for (int again = 0; again < 2; again++)
+            {
+                float v = s.cutV + far * slack / s.Half;
+                root = s.Core(0, v);
+                ahead = normalize(s.Core(0, v - far * 0.03f) - s.Core(0, v + far * 0.03f));
+                up = normalize(root);
+                up = normalize(up - ahead * dot(up, ahead));
+                var down = float3(0, -1, 0);
+                down -= up * dot(down, up);
+                float beside = dot(down, s.across),
+                    to = abs(beside) > 0.08f ? sign(beside)
+                    : Lay.Odd(s.id, 0, 21) > 0.5f ? 1
+                    : -1;
+                down = normalize(down - ahead * 0.06f);
+                var hang = normalize(down + up * (0.10f + 0.34f * saturate(-up.y)));
+                float turn = acos(clamp(dot(ahead, hang), -1, 1));
+                // what hangs straight down already swings aside a little, away from the other half, so that the gap opens
+                hang = normalize(hang + s.across * (0.50f * smoothstep(1.2f, 0.2f, turn) * to));
+                turn = acos(clamp(dot(ahead, hang), -1, 1));
+                fold = smoothstep(1.85f, 2.8f, turn);
+                over = hang - ahead * dot(hang, ahead) + up * lerp(0.06f, 0.75f, fold);
+                // too short to fold over itself: it flops aside instead of pointing at the player
+                float stiff = fold * smoothstep(0.95f, 0.65f, held);
+                over = normalize(lerp(over, s.across * to + up * 0.42f, stiff));
+                over = normalize(over - ahead * dot(over, ahead));
+                fold *= 1 - stiff;
+                toward = dot(s.across, over);
+                float round = s.HalfWidth(v) * Tight * abs(toward) + 0.19f + 0.08f * abs(dot(up, over));
+                angle = min(turn * lerp(0.76f, 0.92f, fold), held / (1.5f * round));
+                arc = max(0.05f, 1.5f * round * angle);
+                slack = clamp(arc + lerp(0.52f, 0.30f, fold), min(0.5f, held), held);
+            }
+            step = slack * 1.6f / (Nodes - 1);
+            float sway = t - 0.14f,
+                swing = sway <= 0 ? 0 : 0.30f * exp(-2.5f * sway) * sin(5.6f * sway),
+                aside = sway <= 0 ? 0 : 0.17f * exp(-2.3f * sway) * sin(4.1f * sway),
+                hop = 1.0f * exp(-8f * t) * sin(min(15f * t, 60));
+            var axis = cross(ahead, over);
+            float upOver = dot(up, over),
+                upAxis = dot(up, axis),
+                sideAxis = dot(s.across, axis),
+                low = length(root),
+                high = max(low, 9.03f + 0.20f * fold),
+                climb = 1 / max(0.5f, (high - low) * 2.6f);
+            var pos = root;
+            for (int i = 0; i < Nodes; i++)
+            {
+                float at = i * step,
+                    x = saturate(at / slack),
+                    own = t - max(0, slack - at) * 0.07f,
+                    fall = own <= 0 ? 0 : 1 - (1 + 10 * own) * exp(-10 * own),
+                    a = angle * Soft(at / arc) * fall + swing * x;
+                sincos(a, out float sn, out float cs);
+                var bent = cs * over - sn * ahead;
+                var go = cs * ahead + sn * over;
+                var n = upOver * bent + upAxis * axis;
+                go = normalize(go + n * (hop * x * sqrt(x) + aside * x));
+                n = normalize(n - go * dot(n, go));
+                if (i > 0)
+                    pos += go * step;
+                float r = length(pos),
+                    floor = lerp(low, high, Soft(at * climb));
+                if (r < floor)
+                    pos *= floor / r;
+                pos.y = max(pos.y, Ground);
+                nodes[i] = new Node
+                {
+                    pos = pos,
+                    side = toward * bent + sideAxis * axis,
+                    up = n,
+                };
+            }
+        }
+
+        static float Soft(float x)
+        {
+            x = saturate(x);
+            return x * x * (3 - 2 * x);
+        }
+
+        /// <summary>How far along the middle line a strand gets with `go` metres of its own, when it lies `off` metres beside it: shorter on the outside of the bend, farther on the inside.</summary>
+        public float Along(float at, float go, float off)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                float x = saturate(at / arc),
+                    round = angle * 6 * x * (1 - x) / arc;
+                at += go * 0.5f / max(0.22f, 1 - round * off * toward * Gathered(at));
+            }
+            return at;
+        }
+
+        /// <summary>1 where the strands lie as wide as on the ball.</summary>
+        public static float Gathered(float at) => lerp(1, Tight, Soft(at / 0.55f));
+
+        /// <summary>A place in the hank: at metres from where it holds, off metres beside its middle, high metres above.</summary>
+        public float3 Point(float at, float off, float high)
+        {
+            float x = clamp(at / step, 0, Nodes - 1.001f);
+            int i = min((int)x, Nodes - 2);
+            x = at / step - i;
+            var (a, b) = (nodes[i], nodes[i + 1]);
+            return lerp(a.pos, b.pos, x) + lerp(a.side, b.side, min(x, 1)) * (off * Gathered(at)) + lerp(a.up, b.up, min(x, 1)) * (high * Soft(at / 0.45f));
+        }
+
+        /// <summary>How much longer or shorter a strand is than it was: it has lost its tension, most of all a short piece, and the ones outside in the bend reach a little farther down.</summary>
+        public float Stretch(float across) => lerp(0.66f, 0.93f, smoothstep(0.35f, 0.85f, slack)) - 0.13f * across * toward * saturate(angle);
     }
 }

@@ -31,11 +31,18 @@ namespace BigTangle
             wait,
             slide = 1,
             hop,
-            mouth;
+            mouth,
+            clock,
+            lift;
         int letters,
             shown = -1;
         Spring bounce;
-        const float Speed = 42;
+
+        /// <summary>Letters in a second. In the first minutes there is more to look at than to read.</summary>
+        static float Speed => S.stats.straps < Hands.Lessons ? 80 : 50;
+
+        /// <summary>So long a line stays at most after the last letter.</summary>
+        const float Stay = 4;
 
         public HudTalk(VisualElement layer)
         {
@@ -78,27 +85,47 @@ namespace BigTangle
         public override void Dispose() => Bus.OnSay -= Hear;
 
         float Free => HudFrame.W - HudFrame.L - HudFrame.R;
-        float Wide => HudFrame.Touch ? Mathf.Min(680, Free < 1200 ? Free - 40 : Free - 760) : 700;
+
+        /// <summary>On a wide screen she sits in the lower left corner, away from the ball. On a phone the stick is there, so she hangs at the top.</summary>
+        float Wide =>
+            HudFrame.Touch ? Mathf.Min(680, Free < 1200 ? Free - 40 : Free - 760) : Mathf.Clamp(HudFrame.W * 0.31f, 410, 496) * (HudFrame.Big ? 1.08f : 1);
+        static float Size => HudFrame.Type(HudFrame.Touch ? 25 : 23);
 
         public override void Fit()
         {
             float w = Wide;
             strip.style.width = w;
             strip.style.minHeight = 104;
-            words.style.fontSize = HudFrame.Type(25);
+            words.style.fontSize = Size;
             name.style.fontSize = HudFrame.Type(20);
             if (HudFrame.Touch)
                 Place(Root, (HudFrame.W - w) / 2, HudFrame.T + 112);
             else
-                Place(Root, (HudFrame.W - w) / 2, null, null, HudFrame.B + (HudFrame.W < 1560 ? 104 : 22));
+                Place(Root, HudFrame.L + 34, null, null, HudFrame.B + 20);
         }
 
-        public override Rect? Covers => on && slide <= 0 ? strip.worldBound : null;
+        public override Rect? Covers
+        {
+            get
+            {
+                if (!on || slide > 0)
+                    return null;
+                var r = strip.worldBound;
+                if (!HudFrame.Touch)
+                    r.yMin -= 24; // the plate with the name
+                return r;
+            }
+        }
 
         /// <summary>True while somebody talks or is about to.</summary>
         public bool Busy => on || queue.Count > 0;
         public bool Showing => on;
+
+        /// <summary>The line on the screen, and for how long it has been there since its last letter.</summary>
+        public string Words => on ? now.text : "";
+        public float Read { get; private set; }
         HudBanner banner;
+        HudBelt belt;
 
         /// <summary>Whoever is talking stops, and nobody else starts. For the beginning of a film.</summary>
         public void Hush()
@@ -108,6 +135,17 @@ namespace BigTangle
             typed = wait = letters = 0;
             slide = 1;
             Show(strip, false);
+        }
+
+        /// <summary>Whoever is talking has said enough, because it is out of date: one line and everything that belongs to it, or all of them.</summary>
+        public void Drop(string line = null)
+        {
+            queue.RemoveAll(q => line == null || line.Contains(q.text));
+            if (!on || line != null && !line.Contains(now.text))
+                return;
+            typed = letters;
+            wait = 0;
+            now.more = false;
         }
 
         /// <summary>Lines that may follow now. On touch screens the speech hangs where the banner comes down, so they take turns.</summary>
@@ -124,7 +162,7 @@ namespace BigTangle
                     wait = 0;
                 typed = 1e6f;
             }
-            int room = Mathf.Max(24, Mathf.FloorToInt((Wide - 160) / (HudFrame.Type(25) * 0.5f) * 1.75f));
+            int room = Mathf.Max(24, Mathf.FloorToInt((Wide - 160) / (Size * 0.5f) * (HudFrame.Touch ? 1.75f : 2.7f)));
             var rest = said;
             while (rest.Length > room)
             {
@@ -141,7 +179,7 @@ namespace BigTangle
                     {
                         who = who,
                         text = rest[..cut],
-                        born = Time.unscaledTime,
+                        born = clock,
                         more = true,
                     }
                 );
@@ -152,7 +190,7 @@ namespace BigTangle
                 {
                     who = who,
                     text = rest,
-                    born = Time.unscaledTime,
+                    born = clock,
                 }
             );
             while (queue.Count > 5)
@@ -161,9 +199,10 @@ namespace BigTangle
 
         public override void Tick(float dt)
         {
+            clock += dt;
             if (!on)
             {
-                while (queue.Count > 0 && Time.unscaledTime - queue[0].born > 14)
+                while (queue.Count > 0 && clock - queue[0].born > 14)
                     queue.RemoveAt(0);
                 if (Next == 0)
                     return;
@@ -174,12 +213,16 @@ namespace BigTangle
                     slide = 1;
                 }
             }
-            else if (typed >= letters && wait <= 0 && slide > 0 && Next > 0)
-                Begin(); // somebody speaks while the old line is on its way out: it turns round and comes back
+            else if (typed >= letters && wait <= 0 && Next > 0)
+                Begin(); // the old line is over or on its way out: then the panel turns round and comes back
             t += dt;
+            Read = typed >= letters ? Read + dt : 0;
             slide = Mathf.MoveTowards(slide, typed >= letters && wait <= 0 && Next == 0 ? 1.2f : 0, dt * 3.4f);
             float far = slide > 1 ? 1 : 1 - (typed >= letters && wait <= 0 ? 1 - slide * slide : Back(1 - slide));
-            Shift(strip, 0, far * 190 * (HudFrame.Touch ? -1 : 1));
+            belt ??= Hud.I.Part<HudBelt>();
+            float over = !HudFrame.Touch && belt.Covers is { } row ? HudFrame.H - HudFrame.B - row.yMin + 8 : 0; // the things in the belt lie under it
+            lift = slide >= 1 ? over : Mathf.Lerp(lift, over, 1 - Mathf.Exp(-10 * dt));
+            Shift(strip, 0, far * (HudFrame.Touch ? -190 : 230 + lift) - lift);
             strip.style.opacity = Mathf.Clamp01((1 - slide) * 4);
             if (slide >= 1 && typed >= letters && wait <= 0)
             {
@@ -208,7 +251,7 @@ namespace BigTangle
                     }
                 }
                 if (typed >= letters)
-                    wait = now.more ? 0.7f : 1.5f + letters * 0.036f;
+                    wait = now.more ? 0.9f : Mathf.Min(Stay, 1.5f + letters * 0.036f);
             }
             else if (wait > 0)
             {

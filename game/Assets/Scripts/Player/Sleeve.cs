@@ -9,7 +9,8 @@ namespace BigTangle
     /// </summary>
     public sealed class Sleeve : MonoBehaviour
     {
-        static readonly Vector3 Elbow = new(0.52f, -0.72f, 0.02f);
+        /// <summary>Where the elbow is in front of the eye: just outside of the picture, and not so near that the sleeve would fill it. It goes along with the hand to the side.</summary>
+        static readonly Vector3 Elbow = new(0.56f, -0.50f, 0.27f);
         static readonly (float z, float r)[] Cut =
         {
             (-0.030f, 0.0250f),
@@ -26,7 +27,11 @@ namespace BigTangle
         };
         Transform hand,
             eye;
-        Vector3 socket;
+        Vector3 socket,
+            way;
+
+        /// <summary>Which way the cuff of the glove points, in the world: an arm that lies there does not bend the wrist.</summary>
+        public Vector3 Way => hand.TransformDirection(way);
         float side;
 
         /// <summary>Gives every hand of this tool a sleeve, once.</summary>
@@ -53,7 +58,8 @@ namespace BigTangle
                 return;
             // the stub is the only thing on a hand that is more blue than red; the knitted cuff is cream
             Vector3 stub = default,
-                cuff = default;
+                cuff = default,
+                palm = default;
             int ns = 0,
                 nc = 0;
             for (int i = 0; i < v.Length; i++)
@@ -67,10 +73,13 @@ namespace BigTangle
                     cuff += v[i];
                     nc++;
                 }
+                else
+                    palm += v[i];
             if (ns == 0 || nc == 0)
                 return;
             var way = (stub / ns - cuff / nc).normalized;
             cuff /= nc;
+            palm /= Mathf.Max(1, v.Length - ns - nc);
             float from = float.MaxValue;
             Color32 cloth = default,
                 band = default;
@@ -107,14 +116,18 @@ namespace BigTangle
             s.hand = f.transform;
             s.eye = Player.I.Cam.transform;
             s.socket = cuff + way * from;
+            s.way = ((cuff - palm).normalized + way).normalized;
             s.side = side;
         }
+
+        /// <summary>Where the elbow is when the hand is here, both as the camera sees them.</summary>
+        public static Vector3 Arm(Vector3 here, float side) => new(Mathf.Lerp(Elbow.x * side, here.x + 0.14f * side, 0.6f), Elbow.y, Elbow.z);
 
         /// <summary>After the hands have moved.</summary>
         void LateUpdate()
         {
             var at = hand.TransformPoint(socket);
-            var to = eye.TransformPoint(new Vector3(Elbow.x * side, Elbow.y, Elbow.z)) - at;
+            var to = eye.TransformPoint(Arm(eye.InverseTransformPoint(at), side)) - at;
             transform.SetPositionAndRotation(at, Quaternion.LookRotation(to, eye.up));
         }
 

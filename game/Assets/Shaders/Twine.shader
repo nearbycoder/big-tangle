@@ -1,5 +1,5 @@
 // The straps on the outside of the ball from some metres away: thin ribbons on which the rope of Rope.hlsl is worked out, strand by strand, as if they were round.
-// uv = strands across, metres along. uv1 = number + 512 * kind, where the cut is. Colour: damage, cut, which strand goes first, just hurt. Normal.w = light, tangent = along, radius.
+// uv = strands across, metres along. uv1 = number + 512 * kind, where the cut is. Colour: damage, cut, which strand goes first (see Order in Lay.cs), just hurt. Normal.w = light, tangent = along, radius.
 Shader "Big Tangle/Twine"
 {
     SubShader
@@ -33,13 +33,14 @@ Shader "Big Tangle/Twine"
             }
             half4 Frag(Mid i) : SV_Target
             {
-                float id = i.who.x, kind = i.who.y; int q = (int)(kind + 0.5); float n = _BT_TwineC[q].x, free = i.state.g * saturate(1.25 - abs(i.uv.y - i.cut) / 0.9), r = max(i.along.w, 0.01), w = r / 0.585; r *= 1 - 0.22 * free; float3 to = _WorldSpaceCameraPos - i.world; float m = length(to);
+                float id = i.who.x, kind = i.who.y; int q = (int)(kind + 0.5); float n = _BT_TwineC[q].x, free = i.state.g * saturate(1.25 - abs(i.uv.y - i.cut) / 0.9), r = max(i.along.w, 0.01), w = r / 0.585;  float3 to = _WorldSpaceCameraPos - i.world; float m = length(to);
                 float3 a = normalize(i.along.xyz), v = to / m, up = normalize(i.n.xyz - a * dot(a, i.n.xyz)), u = cross(up, a); bool under = dot(v, up) < 0; if (under) up = -up;
                 float va = dot(v, a); float3 face = v - a * va; float vf = max(length(face), 0.05); face = normalize(face + up * 1e-4); float cu = dot(face, u), cn = max(dot(face, up), 0.12), s = cu < 0 ? -1 : 1;
                 // the ray comes in from the side of the eye: which strand does it hit first?
                 float x0 = clamp(i.uv.x, 0.001, n - 0.001), k = floor(x0), du = (x0 - k - 0.5) * w, j = clamp(floor((r * 0.90 / cn + du * s) / w), 0, 4); float k2 = clamp(k + j * s, 0, n - 1); du -= (k2 - k) * w; k = k2;
                 // cut strands open up where the cut is
-                float through = floor(i.state.r * n + 0.5), nth = i.state.b > 0.5 ? n - 1 - k : k; if (i.state.g < 0.5 && nth < through) clip(abs(i.uv.y - i.cut) - 0.10 - 0.16 * Hash2(float2(k, id + step(i.cut, i.uv.y))));
+                float through = i.state.r < 0.004 ? 0 : clamp(floor(i.state.r * n + 0.5), 1, n - 1), low1 = floor(i.state.b * 255 + 0.5), flip = step(15.5, low1), many = floor(n / 3 + 0.5); low1 -= 16 * flip;
+                float off1 = k - low1 - floor((many - 1) * 0.5), above = n - low1 - many, nth = k < low1 ? many + low1 - 1 - k + flip * above : k >= low1 + many ? k - low1 + (1 - flip) * low1 : off1 > 0 ? off1 * 2 - 1 : -off1 * 2; if (i.state.g < 0.5 && nth < through) clip(abs(i.uv.y - i.cut) - 0.12 - 0.12 * Hash2(float2(k, id + step(i.cut, i.uv.y))));
                 if (i.state.g > 0.5) clip(abs(i.uv.y - i.cut) - 0.30 * Hash2(float2(k, id + step(i.cut, i.uv.y))));
                 float3 e1 = cross(a, face); float x = du * dot(u, e1) / r, slant = clamp(va / vf, -6, 6) * r, along = i.uv.y - du * cu / r * slant, px = max(length(fwidth(i.world)) * 0.6, 1e-5);
                 Rope o = Twist(x, a, face, e1, up, along, slant, r, RopePhase(id, k), _BT_TwineA[q].w); if (free > 0.2) clip(o.open + 0.02); float strands = saturate(r * 1.7 / px - 0.7), xx = clamp(x, -0.99, 0.99);

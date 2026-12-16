@@ -12,18 +12,23 @@ namespace BigTangle
         static Fx me;
         ParticleSystem dust,
             strand,
+            crumb,
             lint,
             spark,
             glow,
             confetti,
             smoke;
         ParticleSystem.Particle[] swarm;
-        static Mesh[] bits;
+        static Mesh[] bits,
+            crumbs;
+        static Vector4[] tones,
+            odds;
         static Mesh hair,
             quad;
 
         /// <summary>How long things may get on the screen, as a share of their distance from the eye (the picture is 1.3 high at that distance).</summary>
         const float StrandMost = 0.15f,
+            CrumbMost = 0.12f,
             LintMost = 0.10f,
             PaperMost = 0.16f;
 
@@ -31,7 +36,8 @@ namespace BigTangle
         static void Reset()
         {
             me = null;
-            bits = null;
+            bits = crumbs = null;
+            tones = odds = null;
             hair = quad = null;
         }
 
@@ -39,6 +45,7 @@ namespace BigTangle
         {
             me = this;
             bits = new[] { Bit(0.10f, 0), Bit(0.55f, 0.35f), Bit(1.1f, -0.9f), Bit(2.1f, 0.5f) };
+            crumbs = new[] { Bit(0.25f, 0.2f, 2.1f), Bit(0.9f, -0.5f, 1.8f), Bit(1.7f, 0.7f, 1.7f) };
             hair = Hair();
             quad = Flat();
             gameObject.AddComponent<Rumble>();
@@ -46,6 +53,9 @@ namespace BigTangle
             dust = Soft("Dust", 320, 0.06f, 2.6f);
             strand = Make("Strands", L.fluff, bits[0], 420, 1.4f, 0.85f, 1.1f, false, true);
             strand.GetComponent<ParticleSystemRenderer>().SetMeshes(bits);
+            crumb = Make("Crumbs", new Material(L.fluff) { name = "Crumbs" }, crumbs[0], 160, 1.4f, 1.1f, 1.6f, false, true);
+            crumb.GetComponent<ParticleSystemRenderer>().SetMeshes(crumbs);
+            crumb.GetComponent<ParticleSystemRenderer>().sharedMaterial.SetFloat("_Twine", 1);
             lint = Make("Lint", L.fluff, hair, 300, 1.4f, 0.13f, 2.6f, false, true);
             smoke = Soft("Smoke", 160, -0.05f, 1.6f);
             spark = Make("Sparks", L.spark, null, 320, 0.7f, 1.1f, 0.6f, false);
@@ -194,6 +204,7 @@ namespace BigTangle
                 return;
             var eye = Eye;
             Keep(strand, StrandMost, eye, 0.02f);
+            Keep(crumb, CrumbMost, eye, 0.02f);
             Keep(lint, LintMost, eye, 0.01f);
             Keep(confetti, PaperMost, eye, 0.02f);
         }
@@ -261,7 +272,56 @@ namespace BigTangle
         static readonly Color Cream = new(1, 0.95f, 0.83f);
         static readonly string[] BiteName = { "bite_01", "bite_02", "bite_03" };
 
-        /// <summary>A bite of the shears into a strap: short bits of it jump off to both sides and fall, lint hangs in the light. gave: it was the last one and the strap parted.</summary>
+        /// <summary>The real colours of a strap: that of two of its three plies, and the odd one.</summary>
+        public static void Plies(Strap s, out Color tone, out Color odd)
+        {
+            tone = odd = Straps.ColorOf(s);
+            if (tones == null)
+            { // the table the shaders got, see Twines
+                tones = Shader.GetGlobalVectorArray("_BT_TwineA");
+                odds = Shader.GetGlobalVectorArray("_BT_TwineB");
+            }
+            if (tones == null || s.kind >= tones.Length)
+                return;
+            Vector4 a = tones[s.kind],
+                b = odds[s.kind];
+            tone = new Color(a.x, a.y, a.z).gamma;
+            odd = new Color(b.x, b.y, b.z).gamma;
+        }
+
+        /// <summary>One of the two, as often as there are plies of it: never the average, which nobody has ever spun.</summary>
+        static Color Ply(Strap s)
+        {
+            Plies(s, out var tone, out var odd);
+            return Random.value < 0.67f ? tone : odd;
+        }
+
+        /// <summary>A short end of the twine a strap is made of: two plies twisted around each other in its own colours.</summary>
+        static void Crumb(Strap s, Vector3 at, Vector3 v, float size, float life) =>
+            // not a colour but what the shader makes one from, see Fluff.shader
+            Emit(me.crumb, at, v, new Color(s.kind / 16f, Random.Range(0.86f, 1), Random.value < 0.75f ? 1 : 0), size, life, 520);
+
+        /// <summary>A few short ends of a strap that jump off it here and fall.</summary>
+        public static void Crumbs(Strap s, Vector3 at, Vector3 dir, int n)
+        {
+            if (!me)
+                return;
+            var k = Close(at);
+            dir = dir.normalized;
+            for (int i = 0, m = Few(n); i < m; i++)
+                Crumb(
+                    s,
+                    at + Random.insideUnitSphere * (0.1f * k),
+                    Past(at, (dir + Random.insideUnitSphere) * (Random.Range(0.5f, 1.3f) * Mathf.Sqrt(k)) + Vector3.up * 0.5f),
+                    Random.Range(0.10f, 0.17f) * k,
+                    Random.Range(0.8f, 1.3f)
+                );
+        }
+
+        /// <summary>
+        /// A bite of the shears into a strap. Everything comes from the cut line where the strands part that this bite took: a wink of light, fine lint
+        /// that is gone before the eye looks for the wound, and a few short ends that drop. gave: it was the last one and the strap parted.
+        /// </summary>
         public static void Snip(Vector3 at, Vector3 dir, Strap s, bool gave)
         {
             Sfx.Play(
@@ -278,75 +338,99 @@ namespace BigTangle
             Rumble.Bite(gave ? 1 : 0.35f + 0.3f * s.Damage);
             if (!me)
                 return;
-            // the aim point lies on the shell below the twine: come back along the player's look to where the strands really are
-            var back = Eye - at;
-            var d = back.magnitude;
-            back /= Mathf.Max(d, 0.01f);
-            var rise = s.lift + 0.12f - (at - Ball.Centre).magnitude;
-            at += back * Mathf.Clamp(rise / Mathf.Max(0.4f, Vector3.Dot(back, dir.normalized)), 0, Mathf.Max(0, d - 0.09f));
-            float k = Close(at),
-                fast = Mathf.Sqrt(k),
-                plump = Mathf.Lerp(1.45f, 1, k * 3);
-            var c = Straps.ColorOf(s);
-            Vector3 along = s.along,
-                across = s.across;
+            float mid = Mathf.Clamp(Straps.Beside(s, at - Ball.Centre), -0.85f, 0.85f),
+                half = Mathf.Clamp(Game.I.Econ.Snip / 3, 0.1f, 1) * 0.8f,
+                k = Close(at),
+                fast = Mathf.Sqrt(k);
+            Vector3 along = s.along;
             dir = dir.normalized;
-            float wide = (gave ? 0.42f : 0.16f) * Mathf.Lerp(0.2f, 1, fast);
-            for (int i = 0, n = Few(gave ? 15 : 8); i < n; i++)
+            Vector3 Line(float u) => (Vector3)s.Point(Mathf.Clamp(u, -0.95f, 0.95f), s.cutV, 0.03f) + Ball.Centre;
+            for (int i = 0, n = Few(gave ? 8 : 6); i < n; i++)
             {
-                var from = at + across * Random.Range(-wide, wide) + dir * (0.05f * k);
-                var v =
-                    along * (Random.Range(0.4f, 1.9f) * (i % 2 == 0 ? 1 : -1))
-                    + across * Random.Range(-0.6f, 0.6f)
-                    + dir * Random.Range(0.5f, 1.4f)
-                    + Vector3.up * Random.Range(0.2f, 1.5f);
-                Emit(
-                    me.strand,
-                    from,
-                    Past(from, v * ((gave ? 1.35f : 1.1f) * fast)),
-                    Vary(i % 4 == 3 ? Color.Lerp(c, Cream, 0.45f) : c),
-                    Random.Range(0.12f, 0.23f) * k * plump,
-                    Random.Range(1.7f, 3f),
-                    700
-                );
+                var from = Line(mid + half * Random.Range(-1f, 1f));
+                var v = along * (Random.Range(0.25f, 0.95f) * (i % 2 == 0 ? 1 : -1)) + dir * Random.Range(0.25f, 0.65f) + Vector3.up * Random.Range(0.1f, 0.7f);
+                Crumb(s, from, Past(from, v * (1.35f * fast)), Random.Range(0.12f, 0.19f) * k, Random.Range(0.7f, 1.2f));
             }
-            for (int i = 0, n = Few(gave ? 34 : 18); i < n; i++)
+            for (int i = 0, n = Few(gave ? 18 : 12); i < n; i++)
             {
-                var from = at + across * Random.Range(-wide, wide) + dir * (0.04f * k);
-                var v = (Cone(dir * 0.5f, 1) + along * Random.Range(-0.9f, 0.9f)) * (Random.Range(0.5f, 2.6f) * fast);
+                var from = Line(mid + half * Random.Range(-1f, 1f));
+                var v = (Cone(dir * 0.5f, 1) + along * Random.Range(-1.2f, 1.2f)) * (Random.Range(0.4f, 1.7f) * fast);
                 Emit(
                     me.lint,
                     from,
                     Past(from, v),
-                    Vary(Color.Lerp(c, Cream, Random.Range(0.4f, 1f))),
-                    Random.Range(0.08f, 0.19f) * k * plump,
-                    Random.Range(0.6f, 1.7f),
+                    Vary(Color.Lerp(Ply(s), Cream, Random.Range(0f, 0.5f))),
+                    Random.Range(0.05f, 0.11f) * k,
+                    Random.Range(0.16f, 0.38f),
                     300
                 );
             }
-            var pale = Color.Lerp(c, Cream, 0.72f);
-            for (int i = 0, n = Few(gave ? 6 : 2); i < n; i++)
+            // a breath of dust where it bit; when the strap gives, a whole puff of it out of the gap
+            for (int i = 0, n = Few(gave ? 10 : 2); i < n; i++)
             {
-                var from = at + across * Random.Range(-wide, wide) + dir * (0.05f * k);
+                var from = Line(gave ? Random.Range(-0.9f, 0.9f) : mid + half * Random.Range(-0.6f, 0.6f)) - dir * (gave ? 0.1f : 0);
+                var pale = Color.Lerp(Ply(s), Cream, 0.6f);
                 Emit(
                     me.dust,
                     from,
-                    Past(from, (Cone(dir, 0.8f) + along * Random.Range(-1f, 1f)) * (Random.Range(0.2f, 0.7f) * k)),
-                    new Color(pale.r, pale.g, pale.b, Random.Range(0.16f, 0.34f)),
-                    Random.Range(0.2f, 0.4f) * k,
-                    Random.Range(0.25f, 0.5f)
+                    Past(from, (dir * Random.Range(0.3f, 1f) + along * Random.Range(-0.8f, 0.8f)) * ((gave ? 1.5f : 0.6f) * k)),
+                    new Color(pale.r, pale.g, pale.b, gave ? Random.Range(0.25f, 0.42f) : Random.Range(0.14f, 0.24f)),
+                    Random.Range(0.22f, 0.4f) * k * (gave ? 1.25f : 0.8f),
+                    Random.Range(0.22f, 0.4f)
                 );
             }
-            Emit(me.dust, at + dir * (0.04f * k), Vector3.zero, new Color(1, 0.95f, 0.83f, 0.5f), (gave ? 0.6f : 0.4f) * k, 0.16f);
-            Emit(me.glow, at + dir * (0.05f * k), Vector3.zero, new Color(1, 0.93f, 0.78f, gave ? 0.62f : 0.42f), (gave ? 0.8f : 0.5f) * k, 0.11f);
+            for (int i = -1; i <= 1; i++)
+                Emit(
+                    me.glow,
+                    Line(mid + half * 0.55f * i),
+                    Vector3.zero,
+                    new Color(1, 0.93f, 0.78f, i == 0 ? 0.5f : 0.3f),
+                    (i == 0 ? 0.42f : 0.28f) * k,
+                    0.085f
+                );
+        }
+
+        /// <summary>A strap that was pulled off has wound itself into a ball, and the ball bursts here: a soft pop, short ends and fluff all around.</summary>
+        public static void Burst(Strap s, Vector3 at)
+        {
+            Sfx.Play("burst", at, 0.6f);
+            if (!me)
+                return;
+            var k = Close(at);
+            Crumbs(s, at, Vector3.up * 0.4f, 7);
+            for (int i = 0, n = Few(14); i < n; i++)
+            {
+                var d = Random.onUnitSphere;
+                Emit(
+                    me.lint,
+                    at + d * (0.12f * k),
+                    Past(at, d * (Random.Range(1.2f, 2.6f) * k)),
+                    Vary(Ply(s)),
+                    Random.Range(0.07f, 0.14f) * k,
+                    Random.Range(0.25f, 0.5f),
+                    300
+                );
+            }
+            for (int i = 0, n = Few(7); i < n; i++)
+            {
+                var d = Random.onUnitSphere;
+                var pale = Color.Lerp(Ply(s), Cream, 0.6f);
+                Emit(
+                    me.dust,
+                    at + d * (0.1f * k),
+                    Past(at, d * (1.5f * k)),
+                    new Color(pale.r, pale.g, pale.b, 0.3f),
+                    Random.Range(0.3f, 0.5f) * k,
+                    Random.Range(0.25f, 0.42f)
+                );
+            }
         }
 
         /// <summary>A whole strap comes off the ball: fluff jumps off everywhere along it.</summary>
         public static void Lint(Strap s, int n)
         {
-            var c = Straps.ColorOf(s);
             for (int i = 0; i < n; i += 4)
-                Lint((Vector3)s.Point(Random.Range(-0.8f, 0.8f), Random.Range(-0.8f, 0.8f), 0.05f) + Ball.Centre, c, 4);
+                Lint((Vector3)s.Point(Random.Range(-0.8f, 0.8f), Random.Range(-0.8f, 0.8f), 0.05f) + Ball.Centre, Ply(s), 4);
         }
 
         /// <summary>Fibres and a breath of pale dust.</summary>
@@ -483,14 +567,17 @@ namespace BigTangle
         }
 
         // ---- shapes ------------------------------------------------------------------------------------------------------------------------
-        /// <summary>A short bit of twine, one long: two plies twisted around each other, the second one darker, with pale frayed ends. turn and hook bend it.</summary>
-        static Mesh Bit(float turn, float hook)
+        /// <summary>
+        /// A short bit of twine, one long: two plies twisted around each other, the second one darker, with pale frayed ends. turn and hook bend it.
+        /// With `fat` it is a thick one for straps: the alpha of its colour tells the plies apart, see Fluff.shader.
+        /// </summary>
+        static Mesh Bit(float turn, float hook, float fat = 0)
         {
             const int rows = 9,
                 seg = 4;
-            const float ply = 0.052f,
-                thick = 0.066f,
-                twist = 13;
+            float ply = 0.052f * Mathf.Max(1, fat),
+                thick = 0.066f * Mathf.Max(1, fat),
+                twist = fat > 0 ? 8 : 13;
             var v = new List<Vector3>();
             var n = new List<Vector3>();
             var c = new List<Color32>();
@@ -529,14 +616,14 @@ namespace BigTangle
                         n.Add(d);
                         // bright on the outside of the ply, dark in the groove, pale where it was cut
                         var tone =
-                            (p == 0 ? 1 : 0.76f)
+                            (p == 0 || fat > 0 ? 1 : 0.76f)
                             * (
                                 j == 0 ? 1
                                 : j == 2 ? 0.62f
                                 : 0.9f
                             );
                         tone = Mathf.Lerp(tone, 1, Mathf.Pow(end, 10) * 0.9f);
-                        c.Add(new Color(tone, tone, tone));
+                        c.Add(fat > 0 ? new Color(1, tone * 0.9f, 1, p) : new Color(tone, tone, tone));
                         if (i == rows - 1)
                             continue;
                         int k = first + i * seg + j,
@@ -561,13 +648,14 @@ namespace BigTangle
                 var side = x * Mathf.Cos(a) + y * Mathf.Sin(a);
                 var flat = Vector3.Cross(side, d);
                 int k = v.Count;
-                v.Add(o + side * 0.05f - flat * 0.016f - d * 0.02f);
-                v.Add(o + side * 0.05f + flat * 0.016f - d * 0.02f);
-                v.Add(o + side * (0.07f + 0.008f * f) + d * (0.045f + 0.014f * (f * 3 % 5)));
+                var wide = Mathf.Max(1, fat * 0.75f);
+                v.Add(o + (side * 0.05f - flat * 0.016f) * wide - d * 0.02f);
+                v.Add(o + (side * 0.05f + flat * 0.016f) * wide - d * 0.02f);
+                v.Add(o + side * ((0.07f + 0.008f * f) * wide) + d * (0.045f + 0.014f * (f * 3 % 5)));
                 for (int j = 0; j < 3; j++)
                 {
                     n.Add(side);
-                    c.Add(Color.white);
+                    c.Add(fat > 0 ? new Color(1, 1, 1, f % 2) : Color.white);
                     tri.Add(k + j);
                 }
             }

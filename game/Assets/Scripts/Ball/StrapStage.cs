@@ -6,6 +6,7 @@ using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
 using static Unity.Mathematics.math;
+using Object = UnityEngine.Object;
 
 namespace BigTangle
 {
@@ -74,13 +75,15 @@ namespace BigTangle
             public readonly Ribbons ribbons;
             public readonly NativeArray<StrandJob.Vert> verts;
             public readonly float3 eye;
+            public readonly Unity.Mathematics.quaternion look;
 
-            public Air(StrapStage stage, float3 eye)
+            public Air(StrapStage stage)
             {
                 this.stage = stage;
                 ribbons = stage.ribbons;
                 verts = stage.verts;
-                this.eye = eye;
+                eye = stage.eye;
+                look = stage.cam ? stage.cam.rotation : Unity.Mathematics.quaternion.identity;
             }
         }
 
@@ -98,32 +101,38 @@ namespace BigTangle
         readonly List<StrapView> on = new(48),
             off = new(48);
         readonly StrapView[] of = new StrapView[Straps.Count];
-        readonly Outline chalk = new();
+        readonly Outline chalk;
+        bool light; // the views are made for a phone
+        Mesh frays,
+            skein;
+        Color32[] codes;
+        ushort[] triangles,
+            web;
         NativeArray<int> best,
             count;
         NativeArray<float> score;
         Camera eyes;
         Transform cam;
         float3 eye;
-        int tick;
+        int tick,
+            spare;
 
         public StrapStage(Straps straps, Ribbons ribbons, Transform parent)
         {
             this.straps = straps;
             this.ribbons = ribbons;
             this.parent = parent;
-            verts = new((Twines.Most * 2 * StrandJob.Rings + Twines.Most * 6 * StrandJob.Tuft) * 6, Allocator.Persistent);
+            chalk = new Outline(ribbons);
+            verts = new(StrandMesh.Corners(StrandJob.Rings, StrandJob.Sides), Allocator.Persistent);
             best = new(Full, Allocator.Persistent);
             score = new(Full, Allocator.Persistent);
             count = new(1, Allocator.Persistent);
+            Fill();
         }
 
         public void Dispose()
         {
-            foreach (var v in on)
-                v.Dispose();
-            foreach (var v in off)
-                v.Dispose();
+            Empty();
             chalk.Dispose();
             verts.Dispose();
             best.Dispose();
@@ -131,24 +140,44 @@ namespace BigTangle
             count.Dispose();
         }
 
+        /// <summary>Makes all the views there will ever be, so that nothing has to be made while somebody plays.</summary>
+        void Fill()
+        {
+            light = Game.Light;
+            int rings = light ? 12 : StrandJob.Rings,
+                sides = light ? 6 : StrandJob.Sides;
+            codes = StrandMesh.Codes(rings, sides);
+            triangles = StrandMesh.Triangles(rings, sides);
+            web = StrandMesh.Web(rings, sides);
+            frays = StrandMesh.Frays(light);
+            skein = StrandMesh.Ball(light);
+            for (int i = light ? Few + 6 : Full + 8; i > 0; i--)
+                off.Add(Make());
+        }
+
+        StrapView Make() => new(parent, light, frays, skein, codes, triangles, web);
+
+        void Empty()
+        {
+            foreach (var v in on)
+                v.Dispose();
+            foreach (var v in off)
+                v.Dispose();
+            on.Clear();
+            off.Clear();
+            Object.Destroy(frays);
+            Object.Destroy(skein);
+        }
+
         StrapView Take(Strap s)
         {
-            int n = Twines.Strands(s.kind),
-                pick = off.Count - 1;
-            for (int i = 0; i < off.Count; i++)
-                if (off[i].Strands == n && off[i].Light == Game.Light)
-                    pick = i;
-            StrapView v;
-            if (pick >= 0 && off[pick].Light == Game.Light)
-            {
-                v = off[pick];
-                off.RemoveAt(pick);
-            }
-            else
-                v = new StrapView(parent, Lib.I.strand, Game.Light);
+            if (off.Count == 0)
+                off.Add(Make());
+            var v = off[^1];
+            off.RemoveAt(off.Count - 1);
             on.Add(v);
             of[s.id] = v;
-            v.Take(s, new Air(this, eye));
+            v.Take(s, new Air(this));
             straps.Touch(s);
             return v;
         }
@@ -157,34 +186,73 @@ namespace BigTangle
         {
             var v = on[i];
             if (of[v.S.id] == v)
+            {
                 of[v.S.id] = null;
-            if (!v.Flying)
+                v.S.shown = false;
                 straps.Touch(v.S);
+            }
             v.Leave();
             on.RemoveAt(i);
-            if (v.Light == Game.Light)
-                off.Add(v);
-            else
-                v.Dispose(); // the quality was changed
+            off.Add(v);
+        }
+
+        /// <summary>All straps have been put back: whatever is still in the air belongs to the past.</summary>
+        public void Drop()
+        {
+            for (int i = on.Count - 1; i >= 0; i--)
+                Leave(i);
         }
 
         /// <summary>The strap leaves the ball. With very many at once only the nearest ones can be seen doing it.</summary>
         public void Pull(Strap s, float3 to, float time)
         {
-            int flying = 0;
+            int flying = 0,
+                slots = 0;
             foreach (var x in on)
                 if (x.Flying)
+                {
                     flying++;
+                    if (x.Mine)
+                        slots |= 1 << x.Slot;
+                }
             var v = of[s.id];
-            if (v == null && flying >= (Game.Light ? 6 : 16))
+            if (v == null && flying >= (light ? 6 : 16))
                 return;
             v ??= Take(s);
-            v.Pull(to, time);
+            bool mine = cam && distance(to, eye) < 1.1f; // into the player's own hands
+            if (mine)
+            {
+                int slot = 0;
+                while (slot < 4 && (slots & 1 << slot) != 0)
+                    slot++;
+                v.Slot = slot;
+                v.InView = float3(Places[slot], slot > 2 ? -0.26f : -0.35f, 0.86f);
+                to = eye + rotate(cam.rotation, v.InView);
+            }
+            v.Pull(to, time, mine);
             s.shown = false;
             of[s.id] = null;
+            chalk.Forget(s);
         }
 
-        public void Relight(Strap s) => of[s.id]?.Relight(new Air(this, eye));
+        static readonly float[] Places = { -0.06f, 0.24f, -0.36f, 0.10f, -0.2f };
+
+        /// <summary>Where a strap that is being pulled winds up, as long as it can be seen.</summary>
+        public bool Winds(Strap s, out float3 at)
+        {
+            foreach (var v in on)
+                if (v.Flying && v.S == s)
+                {
+                    at = v.Hand;
+                    return true;
+                }
+            at = default;
+            return false;
+        }
+
+        internal StrapView View(Strap s) => of[s.id];
+
+        public void Relight(Strap s) => of[s.id]?.Relight(new Air(this));
 
         /// <summary>A strap has let go: the ones around it feel it.</summary>
         public void Jolt(StrapView from)
@@ -199,8 +267,18 @@ namespace BigTangle
                 }
         }
 
+        /// <summary>To work out anew how a whole strap lies is dear: only two of them in a frame.</summary>
+        public bool Spare() => spare-- > 0;
+
         public void Update(float dt)
         {
+            spare = 2;
+            if (light != Game.Light)
+            { // the quality was changed
+                Drop();
+                Empty();
+                Fill();
+            }
             if (!cam)
             {
                 eyes = Camera.main;
@@ -209,7 +287,11 @@ namespace BigTangle
             if (cam)
                 eye = cam.position - Ball.Centre;
             Choose();
-            var air = new Air(this, eye);
+            var air = new Air(this);
+            int live = 0;
+            foreach (var v in on)
+                if (v.Live)
+                    live++;
             for (int i = on.Count - 1; i >= 0; i--)
             {
                 var v = on[i];
@@ -226,12 +308,31 @@ namespace BigTangle
                             : StrapView.Mark.Cut
                     : s == straps.Next ? StrapView.Mark.Next
                     : StrapView.Mark.None;
-                v.Update(dt, air, want, want == StrapView.Mark.Cut ? straps.TargetV : s.cutV);
+                // with many in motion at once the farther ones move only in every second frame, and of those that are pulled the ones beside the first
+                bool idle =
+                    live > 3
+                    && (tick + i) % 2 == 0
+                    && (v.Flying ? !v.Mine || v.Slot > 0 : want == StrapView.Mark.None && distance(eye, s.at * 8.9f) > (light ? 1.5f : 2));
+                v.Update(dt, air, want, want == StrapView.Mark.Cut ? straps.TargetV : s.cutV, idle);
             }
-            chalk.Clear(eyes);
+            chalk.Begin(eyes, dt);
+            var loud = straps.Target ?? straps.Next;
+            if (Game.HideHands)
+                loud = null;
+            chalk.Loud(loud != null ? of[loud.id] : null, straps.Target == null);
+            if (Game.Playing && !Game.HideHands)
+                foreach (var v in on)
+                    if (v.Loose && !v.Flying && v.S != loud)
+                    { // beside the one to pull a second line would only confuse, and where it hangs before that one there must be none at all
+                        if (loud is { cut: true } && distance(v.S.at, loud.at) * BallShape.R < 3)
+                            chalk.Cover(v);
+                        else
+                            chalk.Hint(v, eye, cam.forward);
+                    }
             foreach (var v in on)
-                if (v.Shown > 0)
-                    chalk.Add(v);
+                if (v.Flying)
+                    chalk.Cover(v);
+            chalk.End();
         }
 
         void Choose()
@@ -240,9 +341,9 @@ namespace BigTangle
                 Take(t);
             if (straps.Next is { on: true, grow: >= 1 } x && of[x.id] == null)
                 Take(x);
-            if (tick++ % 3 != 0 || !cam)
+            if (++tick % 3 != 0 || !cam)
                 return;
-            Shader.SetGlobalFloat(Coarse, Game.Light ? 1 : 0);
+            Shader.SetGlobalFloat(Coarse, light ? 1 : 0);
             new NearJob
             {
                 all = ribbons.lays,
@@ -253,7 +354,7 @@ namespace BigTangle
                 score = score,
                 count = count,
             }.Run();
-            int want = Flat ? 0 : min(count[0], Game.Light ? Few : Full),
+            int want = Flat ? 0 : min(count[0], light ? Few : Full),
                 have = 0;
             // first away with those that nobody needs any more
             for (int i = on.Count - 1; i >= 0; i--)
@@ -265,14 +366,14 @@ namespace BigTangle
                 if (v.Busy)
                     continue;
                 bool keep = false;
-                for (int k = 0; k < want && !keep && v.Light == Game.Light; k++)
+                for (int k = 0; k < want && !keep; k++)
                     keep = best[k] == v.S.id;
                 if (keep)
                     continue;
                 Leave(i);
                 have--;
             }
-            int budget = have < want / 2 ? 12 : 2; // somebody has just jumped here from far away
+            int budget = have < want / 2 ? 4 : 1; // somebody has just jumped here from far away
             for (int k = 0; k < want && budget > 0; k++)
             {
                 var s = straps.All[best[k]];

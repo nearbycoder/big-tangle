@@ -107,6 +107,9 @@ namespace BigTangle
 
         public override Rect? Covers => step == Step.Empty ? null : card.worldBound;
 
+        /// <summary>The small line on the list.</summary>
+        public string Line => step == Step.Here ? hint.text : "";
+
         void Finished(ChoreDef c)
         {
             if (c == shown || shown == null)
@@ -230,6 +233,11 @@ namespace BigTangle
             var s = pop.Tick(dt, 1, 3.6f, 0.35f);
             Scale(card, 2 - s, s);
             Turn(card, -1.3f + wag.Tick(dt, 0, 1.5f, 0.2f));
+            if (Hands.I.Nudges != nudges)
+            {
+                nudges = Hands.I.Nudges;
+                stepPop = 1; // the list says which button it is
+            }
             if (stepPop > 0)
             {
                 stepPop = Mathf.Max(0, stepPop - dt * 3);
@@ -239,6 +247,7 @@ namespace BigTangle
         }
 
         bool struck;
+        int nudges;
 
         void SetHint(string h)
         {

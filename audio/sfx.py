@@ -150,9 +150,44 @@ def snip_cut(i, r):
     return room(x, "porch", 0.25)
 
 
+def whirr(d, r, k=1.0):
+    """Twine runs onto a ball that spins faster and faster: turn after turn brushes past, the turns grow into a low hum that rises."""
+    n = n_of(d)
+    u = np.linspace(0, 1, n)
+    f = 24 * 4.2 ** u                                                      # turns per second, two strands each
+    ph = np.cumsum(f) / SR
+    brush = (0.5 + 0.5 * np.cos(2 * np.pi * ph)) ** 2.5
+    soft = tvf(r.standard_normal(n), lambda t, q: bell(q, k * 480 * 3.0 ** np.clip(t / d, 0, 1), 0.5))
+    hum = np.sin(2 * np.pi * np.cumsum(k * 98 * 2.6 ** (u ** 1.2)) / SR)
+    hum += 0.35 * np.sin(4 * np.pi * np.cumsum(k * 98 * 2.6 ** (u ** 1.2)) / SR)
+    swell = np.sin(np.pi * np.clip(u * 1.02, 0, 1) ** 1.7) ** 0.8
+    return (unit(soft) * (0.25 + 0.75 * brush) + 0.42 * hum * (0.6 + 0.4 * brush)) * swell
+
+
+@fx("burst", 2, peak=-6.5)
+def burst(i, r):
+    """The ball of twine from a pulled strap pops: a round, soft plop like a cork in wool, a breath of fluff, and the little balls hop away."""
+    x = zeros(0.55)
+    k = [1.0, 1.09][i]
+    n = n_of(0.13)
+    u = np.linspace(0, 1, n)
+    f = k * (150 + 330 * u ** 0.6)                                         # a plop goes up
+    place(x, np.sin(2 * np.pi * np.cumsum(f) / SR) * env(0.13, 0.002, 0.10), 0, 0.80)
+    place(x, unit(lp(thump(104 * k, 0.16, 0.08, 1.7, r, 0.2), 900)), 0, 0.42)
+    puff = tvf(noise(0.17, r), lambda t, q: bell(q, 1300 * k - 4200 * t, 0.6)) * env(0.17, 0.004, 0.12)
+    place(x, unit(puff), 0.002, 0.30)
+    place(x, unit(fibre(0.06, 420, 600, 1900, r)), 0.0, 0.18)
+    for j, t in enumerate([0.036, 0.061, 0.083, 0.112, 0.149]):
+        m = PENTA[[4, 6, 5, 7, 8][j]]
+        p = pluck(mtof(m) * k ** 0.2, 0.09, 0.07, 0.02, bright=1800, hard=0.4, pos=0.4, seed=("burst", i, j))
+        place(x, unit(body(p, "plank")[:n_of(0.09)]) * env(0.09, 0.001, 0.08), t + 0.005 * r.random(), 0.30 - 0.03 * j)
+    return room(x, "near", 0.28)
+
+
 @fx("zip", 3, peak=-4.3)
 def zip_(i, r):
-    """A strap whips off the ball: strand after strand lets go, the loose end beats the air, and the tip flicks past. As long as the pull (0.42 s)."""
+    """A strap whips off the ball: strand after strand lets go, the loose end beats the air, and the tip flicks past. As long as the pull (0.42 s).
+    In the last 0.2 s it winds itself up: a soft whirr, rounder and faster with every turn. What comes after that is burst."""
     d = 0.43
     n = n_of(d)
     u = np.linspace(0, 1, n)
@@ -177,8 +212,9 @@ def zip_(i, r):
         t += gap
         gap *= 0.80
     x[n:n + 400] *= np.linspace(1, 0.4, 400)
+    place(x, unit(whirr(0.215, r, k)), d - 0.215, 0.75)
     tip = tvf(noise(0.05, r), lambda t, f: bell(f, k * 1500 * 1.7 ** (t / 0.05), 0.5))
-    place(x, unit(tip) * hump(len(tip), 0.35), d - 0.022, 0.26)
+    place(x, unit(tip) * hump(len(tip), 0.35), d - 0.022, 0.16)
     m = [74, 76, 71][i]
     ni = n_of(0.35)
     e = np.zeros(ni)

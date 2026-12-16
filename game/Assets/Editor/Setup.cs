@@ -268,6 +268,7 @@ namespace BigTangle.EditorTools
             lib.yarn = Mat("Yarn", "Yarn");
             lib.twine = Mat("Twine", "Twine");
             lib.strand = Mat("Strand", "Strand");
+            lib.fray = Mat("Fray", "Fray");
             lib.chalk = Mat("Chalk", "Chalk");
             lib.loose = Mat("Loose", "Loose", m => m.enableInstancing = true);
             lib.fluff = Mat("Fluff", "Fluff");

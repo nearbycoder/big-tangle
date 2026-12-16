@@ -239,7 +239,7 @@ namespace BigTangle
         {
             Bus.DayStart();
             yield return new WaitForSeconds(0.5f);
-            Bus.Banner("Big Tangle", "Population 212");
+            Bus.Banner(Content.Hello, "Population 212");
             yield return new WaitForSeconds(0.9f);
             Bark("start");
         }
@@ -489,10 +489,7 @@ namespace BigTangle
                     return;
                 I.barkAt[key] = Time.time;
             }
-            Bus.Say(
-                key == "worsted" ? Speaker.Worsted : Speaker.Dot,
-                lines[Random.Range(0, lines.Length)].Replace("{cut}", Controls.Name("cut")).Replace("{take}", Controls.Name("take"))
-            );
+            Bus.Say(key == "worsted" ? Speaker.Worsted : Speaker.Dot, Content.Line(key, Random.Range(0, lines.Length)));
         }
 
         public void Ribbon(string id)

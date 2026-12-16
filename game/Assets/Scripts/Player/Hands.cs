@@ -4,6 +4,7 @@ using UnityEngine;
 namespace BigTangle
 {
     /// <summary>Everything the player does with two buttons. Left works (the right tool comes up by itself), right pulls straps and gathers yarn.</summary>
+    [DefaultExecutionOrder(-30)] // after the player has moved, before anything that shows what the hands are at
     public sealed partial class Hands : MonoBehaviour
     {
         public static Hands I { get; private set; }
@@ -100,8 +101,13 @@ namespace BigTangle
 
         Tool Get(string n)
         {
-            if (tools.TryGetValue(n, out var t))
-                return t;
+            if (!tools.TryGetValue(n, out var t))
+                tools[n] = t = Build(n);
+            return t;
+        }
+
+        Tool Build(string n)
+        {
             var holder = new GameObject(n).transform;
             holder.SetParent(rig, false);
             var g = Lib.Make(n, holder, Lib.I.view);
@@ -112,7 +118,7 @@ namespace BigTangle
                 r.receiveShadows = false;
             }
             var kind = n.Split('_')[0];
-            t = new Tool
+            var t = new Tool
             {
                 go = holder.gameObject,
                 name = n,
@@ -132,7 +138,7 @@ namespace BigTangle
             if (t.fill)
                 t.fill.gameObject.SetActive(false);
             holder.gameObject.SetActive(false);
-            return tools[n] = t;
+            return t;
         }
 
         void Show(string n)
@@ -205,6 +211,8 @@ namespace BigTangle
             AimStrap = HasAim && Aim.strap != null ? Aim.strap : null;
             Choose(dt);
             Hint = "";
+            Claim();
+            bool tools = false;
             if (Carrying)
                 Holding();
             else
@@ -217,7 +225,10 @@ namespace BigTangle
                 else if (Special != "auto")
                     Specials(dt);
                 else
+                {
+                    tools = true;
                     Work();
+                }
                 Taking(dt);
                 if (pourLeft > 0 && !Carrying)
                 {
@@ -234,7 +245,19 @@ namespace BigTangle
                     Loose.I.Gather(P.Eye, P.Look, 2.6f, room, 1);
             } // the Static Hat works by itself
             Animate(dt);
+            if (tools)
+                Hint = Word(); // last, because the shears may have closed just now
         }
+
+        /// <summary>The button that counts now, and what it does.</summary>
+        string Word() =>
+            Says == Sign.Pull ? Words("take", "pull")
+            : Says == Sign.Snip ? Words("cut", "snip")
+            : Digging
+                ? Seen.mat == Mat.Silk ? Words("take", "touch")
+                    : Words("cut", Seen.mat == Mat.Cable ? "cut" : "rake")
+            : clearing <= 0 && HasSeen && Seen.dist < Reach && Seen.strap == null ? Missing(Seen.mat) ?? ""
+            : "";
 
         float hatWait;
 
@@ -252,25 +275,29 @@ namespace BigTangle
                     : now?.name is { } n && !n.StartsWith("basket") ? n
                     : Shears
                 );
-            if (Digging && (Target == null || TargetAway > 10))
-                Hint =
-                    Seen.mat == Mat.Silk ? Words("take", "touch")
-                    : Seen.mat == Mat.Cable ? Words("cut", "cut")
-                    : Words("cut", "rake");
-            else if (Target != null)
-                Hint = Target.cut ? Words("take", "pull") : Words("cut", "snip");
-            else if (wool)
-                Hint = Missing(Seen.mat) ?? "";
+            if (Says == Sign.Pull)
+            { // the loose one first: the left button only points at it
+                again = false;
+                if (Controls.CutDown)
+                {
+                    Nudges++;
+                    spent = true;
+                    Sfx.Play("deny", null, 0.22f, 1.25f);
+                }
+                return;
+            }
             if (swing > 0.25f && Controls.CutDown && biting == null)
                 again = true; // a quick finger does not wait for the shears
+            if (clearing > 0 && Whole == null)
+            {
+                again |= Controls.CutDown; // nor for the last strap to be out of the way
+                return;
+            }
             bool press = Controls.CutDown || again;
             if (gatherFor > 0 && press && Whole != null && pourLeft <= 0)
                 gatherFor = 0; // whoever wants to snip has finished gathering
-            if (Whole is { begun: false } && (gaveWait > 0 && Slack != null || spent && !press))
-            { // whoever clicks once too often, or holds the button since the last one, does not want to start the next. A new press that lasts does, in a moment
-                again = false;
-                return;
-            }
+            if (Whole is { begun: false } && spent && !press)
+                return; // whoever still holds the button since the last one does not want to start the next
             if (swing >= 0 || !Controls.Cut && !again || gatherFor > 0)
                 return;
             again = false;
@@ -421,7 +448,7 @@ namespace BigTangle
             {
                 spent = true;
                 again = false;
-                gaveWait = AllBites > 1 ? 0.4f : 0;
+                gaveWait = AllBites > 1 ? 0.5f : 0;
                 Sfx.Play("snip_cut", at, 0.9f);
             }
             if (E.Tier("shears") < 4)
@@ -431,7 +458,7 @@ namespace BigTangle
                 if (k != s && !k.cut)
                 {
                     Ball.I.Snip(k, E.Snip, at, side < 0);
-                    Fx.Strands((Vector3)k.Point(0, k.cutV, 0.05f) + Ball.Centre, (Vector3)k.at, Straps.ColorOf(k), 5);
+                    Fx.Crumbs(k, (Vector3)k.Point(0, k.cutV, 0.05f) + Ball.Centre, (Vector3)k.at, 4);
                 }
         }
 
@@ -459,7 +486,7 @@ namespace BigTangle
             int room = E.BasketSize - E.BasketCount;
             if (Loose.I.CountNear(P.Eye, E.GatherReach + 0.5f) > 0 || gatherFor > 0)
             {
-                if (swing < 0)
+                if (swing < 0 && !Hauls)
                 {
                     Show(Basket);
                     gatherFor = Mathf.Max(gatherFor, 0.5f);
@@ -470,13 +497,15 @@ namespace BigTangle
                 if (Controls.TakeDown)
                 {
                     Sfx.Play("deny", null, 0.4f);
-                    Bus.Note("The basket is full. Sell it at the Yarn Barn");
-                    Game.Bark("full");
+                    Bus.Note(E.Open("barn") ? "The basket is full. Sell it at the Yarn Barn" : "The basket is full. Keep pulling straps, then the barn opens");
+                    Game.Bark(Full);
                 }
                 return;
             }
             if (Loose.I.Gather(P.Eye, P.Look, E.GatherReach, room, 3) > 0)
             {
+                if (Hauls)
+                    return; // the basket is there already, or there is no hand for it
                 gatherFor = 0.7f;
                 if (swing < 0)
                     Show(Basket);
@@ -490,6 +519,11 @@ namespace BigTangle
         {
             pullWait = 0.15f;
             gaveWait = 0; // the loose one is off, the next click is meant
+            float time = Learning ? 0.62f : 0.5f; // the first ones a little slower, there is something to see
+            clearing =
+                Learning ? time
+                : S.stats.straps < 12 ? 0.36f
+                : 0.16f;
             lean = 1;
             RunSteps = RunLeft > 0 ? RunSteps + 1 : 1;
             RunLeft = E.RunTime;
@@ -499,7 +533,10 @@ namespace BigTangle
             int extra = Mathf.RoundToInt((RunMul - 1) * 5 + (Tension.Yield - 1) * 4);
             var at = (Vector3)(s.at * 9) + Ball.Centre;
             pulledAt = at;
-            Ball.I.Pull(s, Fist, extra);
+            Ball.I.Pull(s, Fist, extra, time);
+            Yank(Target == s ? TargetAt : at, s);
+            if (Target == s)
+                Publish(null, default, 0); // every sign lets go of it in the frame of the click
             Sfx.Play("zip", at, 0.7f, 1 + Mathf.Min(RunSteps, 20) * 0.015f);
             Sfx.Play("pluck_" + note.ToString("00"), null, 0.8f, 1, 0);
             if (RunSteps is 10 or 20 or 30 or 40)
@@ -541,7 +578,7 @@ namespace BigTangle
                 return;
             S.basket[(int)a.mat] += n;
             S.stats.balls += n;
-            catchPop = 1;
+            catchPop = tubPop = 1;
             float full = E.BasketCount / (float)E.BasketSize;
             Sfx.Play(a.mat == Mat.Button ? "button_get" : "plink_" + Mathf.Clamp(1 + (int)(full * 15.9f), 1, 16).ToString("00"), null, 0.55f, 1, 0.01f, 0.012f);
             Bus.Basket(n);
@@ -551,9 +588,12 @@ namespace BigTangle
                 Sfx.Play("basket_full");
                 Bus.Note("Basket full: $" + E.BasketValue.ToString("0.00"));
                 if (S.stats.baskets < 3)
-                    Game.Bark("full");
+                    Game.Bark(Full);
             }
         }
+
+        /// <summary>Nobody is sent to a barn that is still locked.</summary>
+        string Full => E.Open("barn") ? "full" : "fullearly";
 
         // ---- lost things -------------------------------------------------------------------------------------------------------------------------------
         public void Carry(Curio c)
@@ -756,12 +796,7 @@ namespace BigTangle
                 rot += new Vector3(27 + Mathf.Sin(Time.time * 31) * 2.5f, 0, Mathf.Sin(Time.time * 23) * 2.5f) * basketUp;
                 pos.y += catchPop * 0.018f;
                 rot.x += -6 + catchPop * 2.5f;
-                if (now.fill)
-                {
-                    now.fill.gameObject.SetActive(full > 0.01f);
-                    now.fill.localScale = new Vector3(1, Mathf.Lerp(0.12f, 1, full) * (1 + catchPop * 0.05f), 1);
-                    Dye(now);
-                }
+                Fill(now, full, catchPop);
             }
             else
             {
@@ -786,7 +821,6 @@ namespace BigTangle
             now.go.SetActive(!Game.HideHands);
             if (carried != null)
                 carried.Held(P.Cam.transform, pos - now.home, dt);
-            if (was > swing && !Controls.Cut && Game.Playing && !Carrying && Special == "auto" && gatherFor <= 0) { }
         }
 
         /// <summary>The balls in the basket have the colours of what was gathered. Each ball of the mesh is an island of its own.</summary>

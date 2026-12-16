@@ -23,7 +23,7 @@ namespace BigTangle
             public float3 pos;
             public half4 normal, // and how much light gets there
                 axis; // and how thick a strand is
-            public Color32 state; // damage, cut, the side the cut starts at, just hurt
+            public Color32 state; // damage, cut, which strand goes first (+16: then those on the side of the last), just hurt
             public float2 uv; // strands across, metres along
             public float2 info; // number + 512 * kind, metres along where the cut is
         }
@@ -61,39 +61,43 @@ namespace BigTangle
             }
             float gr = saturate(s.grow),
                 rise = (1 - gr) * 0.5f;
-            var state = new Color32((byte)(saturate(s.damage) * 255), (byte)(s.cut ? 255 : 0), (byte)(s.flip ? 255 : 0), (byte)(saturate(hurt) * 255));
+            var state = new Color32(
+                (byte)(saturate(s.damage) * 255),
+                (byte)(s.cut ? 255 : 0),
+                (byte)(new Order(s.n, s.cutU, s.flip).Low + (s.flip ? 16 : 0)),
+                (byte)(saturate(hurt) * 255)
+            );
             var info = float2(s.id + 512 * s.kind, s.cutV * s.Half);
+            var nodes = new NativeArray<Hank.Node>(Hank.Nodes, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
             for (int h = 0; h < 2; h++)
             {
                 float far = h == 0 ? -1 : 1,
                     reach = abs(s.cutV - far) * s.Half;
+                var hank = s.cut ? new Hank(s, far, Hank.Held(s, far, all, near, range), Hank.Rest, nodes) : default;
                 for (int c = 0; c < Cols; c++)
                 {
-                    float u = c / (Cols - 1f) * 2 - 1;
-                    var curl = Curl.Loose(reach, u, s.across.y);
-                    var walk = default(SlackEnd);
-                    bool free = false;
-                    float left = reach;
+                    float u = c / (Cols - 1f) * 2 - 1,
+                        at = 0,
+                        left = reach;
                     var pos = s.Core(u, far);
                     for (int r = 0; r < Rows; r++)
                     {
                         float next = reach * pow(1 - r / (Rows - 1f), 1.4f),
-                            v = s.cutV + far * next / s.Half;
+                            v = s.cutV + far * next / s.Half,
+                            thick = s.Radius(v);
                         var q = s.Core(u, v * gr);
                         var ax = normalize(s.Core(u, v * gr + 0.02f) - s.Core(u, v * gr - 0.02f));
                         var up = normalize(q);
                         float light = 1;
-                        if (s.cut && next < curl.length)
+                        if (s.cut && next < hank.slack)
                         {
-                            if (!free)
-                            {
-                                walk = new SlackEnd(pos, -far * ax, left, curl);
-                                free = true;
-                            }
-                            var p = walk.Next(left - next, next);
+                            float off = u * s.HalfWidth(v);
+                            at = hank.Along(at, (min(left, hank.slack) - next) * hank.Stretch(u), off);
+                            var p = lerp(q, hank.Point(at, off, 0), smoothstep(0, 0.28f, hank.slack - next));
                             ax = normalizesafe(p - pos, ax) * -far;
                             q = p;
                             up = normalizesafe(up - ax * dot(up, ax), up);
+                            thick *= Hank.Gathered(at);
                         }
                         else
                             light = Shade(all, near, range, q, s.Top(u, v));
@@ -105,7 +109,7 @@ namespace BigTangle
                         {
                             pos = q,
                             normal = new half4((half3)up, (half)light),
-                            axis = new half4((half3)ax, (half)s.Radius(v)),
+                            axis = new half4((half3)ax, (half)thick),
                             state = state,
                             uv = float2((u * 0.5f + 0.5f) * s.n - s.Wander(u, v), v * s.Half),
                             info = info,
@@ -152,6 +156,7 @@ namespace BigTangle
         public NativeArray<Lay> lays;
         public NativeArray<int> near; // the neighbours of all straps, one after the other
         public readonly int2[] range;
+        readonly bool[] empty; // there is nothing of it in the mesh, and that has not changed
 
         public Ribbons(List<Strap> straps, List<int>[] touching, Transform parent, Material mat)
         {
@@ -161,6 +166,7 @@ namespace BigTangle
             lays = new(n, Allocator.Persistent);
             verts = new(RibbonJob.PerStrap, Allocator.Persistent);
             range = new int2[n];
+            empty = new bool[n];
             foreach (var t in touching)
                 sum += t.Count;
             near = new(sum, Allocator.Persistent);
@@ -215,6 +221,10 @@ namespace BigTangle
         /// <summary>Draws a strap anew, after it has changed or one of its neighbours has.</summary>
         public void Write(Strap s)
         {
+            bool none = !s.on || s.shown;
+            if (none && empty[s.id])
+                return;
+            empty[s.id] = none;
             new RibbonJob
             {
                 all = lays,

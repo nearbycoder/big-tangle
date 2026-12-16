@@ -868,7 +868,8 @@ namespace BigTangle
                             * Vector3.Cross(P.Eye - at.Value, Vector3.up + Vector3.right * 0.1f).normalized
                         ) * 0.55f;
                     Face(o, 16);
-                    Controls.Bot.cut = true;
+                    Controls.Bot.take = Hands.I.Says == Hands.Sign.Pull;
+                    Controls.Bot.cut = !Controls.Bot.take;
                     Controls.Bot.move = Hands.I.HasAim && Hands.I.Aim.dist < 2.6f ? Vector2.zero : Vector2.up * 0.6f;
                     yield return null;
                 }
@@ -927,8 +928,8 @@ namespace BigTangle
                 var h = Hands.I;
                 bool close = h.HasAim && h.Aim.dist < 2.9f;
                 var strap = h.AimStrap;
-                Controls.Bot.cut = close && (strap == null || !strap.cut);
-                Controls.Bot.take = strap != null && strap.cut;
+                Controls.Bot.take = strap != null && strap.cut || h.Says == Hands.Sign.Pull;
+                Controls.Bot.cut = close && !Controls.Bot.take;
                 Controls.Bot.move = new Vector2(Mathf.Sin(t * 2.3f) * 0.3f, close && h.Aim.dist < 1.2f ? 0 : 1);
                 still += Time.deltaTime;
                 if (still > 1.5f)
@@ -1082,7 +1083,7 @@ namespace BigTangle
                 }
                 for (float k = 0; k < 3 && best.on && !best.cut; k += Time.deltaTime)
                 {
-                    Controls.Bot.cut = Face(at, 20);
+                    Controls.Bot.cut = Face(at, 20) && k % 0.5f < 0.35f; // a button that stays down does not begin the next strap
                     t += Time.deltaTime;
                     yield return null;
                 }
@@ -1118,8 +1119,8 @@ namespace BigTangle
                 var o = Vector3.Cross(at.Value - P.Eye, P.Up).normalized * Mathf.Sin(t * 4) * 0.6f + P.Up * Mathf.Cos(t * 3) * 0.6f;
                 bool use = Interactable.Current && Interactable.Prompt != null && Interactable.Prompt.StartsWith("Take");
                 Face(use ? at.Value : at.Value + o, 18);
-                Controls.Bot.cut = !use;
-                Controls.Bot.take = Hands.I.AimStrap is { cut: true };
+                Controls.Bot.take = Hands.I.AimStrap is { cut: true } || Hands.I.Says == Hands.Sign.Pull;
+                Controls.Bot.cut = !use && !Controls.Bot.take;
                 Controls.Bot.use = use && t % 0.4f < 0.1f;
                 Controls.Bot.move = (at.Value - P.Eye).magnitude > 1.9f ? Vector2.up : Vector2.zero;
                 yield return null;

@@ -103,7 +103,7 @@ namespace BigTangle
             number.text = n.ToString();
             mult.text = "x" + m.ToString("0.00");
             pop.v += 8 + Mathf.Min(n, 30) * 0.15f;
-            turn.v += (n % 2 == 0 ? 1 : -1) * (90 + Mathf.Min(n, 30) * 4);
+            turn.v = Mathf.Clamp(turn.v + (n % 2 == 0 ? 1 : -1) * (90 + Mathf.Min(n, 30) * 4), -210, 210); // a swing, never a somersault
             if (n is 10 or 20 or 30 or 40)
             {
                 rays = 1;
@@ -144,10 +144,10 @@ namespace BigTangle
             }
             banner ??= Hud.I.Part<HudBanner>();
             float clear = banner.Up ? Mathf.Max(0, banner.Low + 40 - (HudFrame.H / 2 - 212 + 44)) : 0;
-            below = Mathf.Lerp(below, clear, 1 - Mathf.Exp(-12 * dt)); // the banner gets the room it needs
+            below = Mathf.Lerp(below, clear, 1 - Mathf.Exp((clear > below ? -32 : -12) * dt)); // the banner gets the room it needs, at once
             var s = rise.Tick(dt, 1, 2.6f, 0.45f);
             heat = Mathf.InverseLerp(5, 30, steps);
-            Shift(swing, Random.Range(-1f, 1f) * heat * 1.4f, (1 - s) * -60 + below);
+            Shift(swing, Random.Range(-1f, 1f) * heat * 1.4f, (1 - s) * (clear > 0 ? -12 : -60) + below);
             Turn(swing, turn.Tick(dt, Mathf.Sin(Time.unscaledTime * 2.2f) * 2.5f, 1.1f, 0.14f));
             var k = pop.Tick(dt, 1, 4, 0.28f);
             Scale(number, k, k);

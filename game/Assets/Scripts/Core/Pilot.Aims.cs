@@ -56,7 +56,7 @@ namespace BigTangle
             for (int i = 0; i < 8; i++)
             {
                 var line = "";
-                foreach (var up in new[] { -20f, 0f, 6f, 25f, 50f })
+                foreach (var up in new[] { -45f, -20f, 0f, 6f, 25f, 50f })
                 {
                     yield return WalkUp(i * 45 + 10, 3.4f, up);
                     float lo = 9,
@@ -115,13 +115,12 @@ namespace BigTangle
                 }
             for (int i = 0; i < 10; i++)
                 Ball.I.Dig(Ball.Centre + new Vector3(0, -7.2f, -6.4f + i * 0.45f), 1.5f, 20, 5, P.Eye);
-            for (float t = 0; t < 2.5f; t += Time.deltaTime)
+            foreach (var down in new[] { -15f, 0f, 10f, 20f, 25f, 30f, 45f })
             {
-                Controls.Bot.move = Vector2.up;
-                yield return null;
+                yield return WalkUp(0, 4.6f, -down);
+                Check(Ball.I.Depth(P.Eye) > 0.5f, $"walks into a hole looking {down:0} down: {Ball.I.Depth(P.Eye):0.00} m deep");
             }
-            Idle();
-            Check(Ball.I.Depth(P.Eye) > 0.5f, $"walks into a hole: {Ball.I.Depth(P.Eye):0.00} m deep");
+            yield return WalkUp(0, 4.6f, 6);
             yield return Shot("aims_hole");
             for (float t = 0; t < 2.5f; t += Time.deltaTime)
             {
@@ -266,6 +265,11 @@ namespace BigTangle
                         continue;
                     }
                     var h = Hands.I;
+                    if (h.Clearing && h.Target == null)
+                    {
+                        yield return null;
+                        continue;
+                    }
                     if (h.Target == null || kit == "rake_1" && h.Digging && h.Target is { cut: false })
                     {
                         if (idle < 4 && idle + Time.deltaTime >= 4)
@@ -308,12 +312,19 @@ namespace BigTangle
                         yield return Wait(0.2f);
                         presses++;
                         if (t.on || S.stats.straps == n)
+                        {
                             wrong++;
+                            Log(
+                                $"pulled at {t.id}, and it stayed: on {t.on}, {S.stats.straps - n} others came off, target now {h.Target?.id}, says {h.Says}, {(h.TargetAt - P.Eye).magnitude:0.00} m"
+                            );
+                        }
                     }
                     else
                     {
                         var t = h.Target;
                         var hp = t.hp;
+                        var under = h.Seen.strap; // a press right on another one may mean that one
+                        var hp2 = under != null && !under.cut ? under.hp : 0;
                         float far = (h.TargetAt - P.Eye).magnitude,
                             away = h.TargetAway;
                         Controls.Bot.cut = true;
@@ -321,7 +332,7 @@ namespace BigTangle
                         Controls.Bot.cut = false;
                         yield return Wait(0.4f);
                         presses++;
-                        if (t.hp >= hp)
+                        if (t.hp >= hp && !(under != null && under.hp < hp2))
                         {
                             wrong++;
                             Log(

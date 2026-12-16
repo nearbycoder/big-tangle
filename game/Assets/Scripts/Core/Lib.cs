@@ -20,6 +20,7 @@ namespace BigTangle
             yarn,
             twine,
             strand,
+            fray,
             chalk,
             loose,
             glow,

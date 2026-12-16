@@ -403,7 +403,8 @@ namespace BigTangle
         int phase;
         Spring turn;
         string shownTitle;
-        bool opening;
+        bool opening,
+            hello;
 
         public HudBanner(VisualElement layer)
         {
@@ -443,6 +444,7 @@ namespace BigTangle
         /// <summary>Where its lower edge hangs, in interface units.</summary>
         public float Low => Root.resolvedStyle.top + board.layout.height * size;
         float size = 1;
+        HudToasts toasts;
 
         /// <summary>Is it on the screen or about to come?</summary>
         public bool Coming => Up || queue.Count > 0;
@@ -474,6 +476,7 @@ namespace BigTangle
                 turn.v = 0;
                 hit = false;
                 opening = b is "Now open" or "New things for sale";
+                hello = a == Content.Hello;
                 Show(swing, true);
                 Shift(swing, 0, -600);
                 board.MarkDirtyRepaint();
@@ -481,6 +484,8 @@ namespace BigTangle
             }
             t += dt;
             const float stay = 3.1f;
+            if (hello && t is > 0.5f and < stay && (Controls.CutDown || Controls.TakeDown || Hands.I.Target != null))
+                t = stay; // whoever has reached the ball wants to see the ball
             float y;
             if (t < 0.34f)
             {
@@ -512,7 +517,12 @@ namespace BigTangle
                 }
             }
             var wide = board.layout.width;
-            size = wide > 10 ? Mathf.Clamp((HudFrame.W - 2 * (HudFrame.L + 358)) / (wide + 20), 0.6f, 1) : 1;
+            toasts ??= Hud.I.Part<HudToasts>();
+            float side = HudFrame.L + 358; // the list on the left, the cards on the right
+            if (toasts.Covers is { width: > 1 } cards)
+                side = Mathf.Max(side, HudFrame.W - cards.xMin + 8);
+            var fits = wide > 10 ? Mathf.Clamp((HudFrame.W - 2 * side) / (wide + 20), 0.6f, 1) : 1;
+            size = t < 0.2f ? fits : Mathf.Lerp(size, fits, 1 - Mathf.Exp(-16 * dt));
             Scale(swing, size, size);
             Shift(swing, 0, y + 260 * (1 - size) - HudFrame.T * (t < 0.34f ? 1 - t / 0.34f : 0));
             Turn(swing, turn.Tick(dt, 0, 0.9f, 0.12f));

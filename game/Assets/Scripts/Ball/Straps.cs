@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Mathematics;
 using Unity.Profiling;
 using UnityEngine;
@@ -39,6 +40,12 @@ namespace BigTangle
         /// <summary>The share of its strands that are through, 0..1.</summary>
         public float Damage => cut ? 1 : saturate(1 - hp / 3);
 
+        /// <summary>How many of its strands are through.</summary>
+        public int Through => Order.Through(Twines.Strands(kind), Damage);
+
+        /// <summary>In which order its strands go.</summary>
+        public Order Order => new(Twines.Strands(kind), cutU, flip);
+
         /// <summary>As good as new: whole, and nobody has begun to cut it.</summary>
         public void Mend()
         {
@@ -76,6 +83,7 @@ namespace BigTangle
                 wid = wid,
                 lift = lift,
                 cutV = cutV,
+                cutU = cutU,
                 grow = grow,
                 damage = Damage,
                 turns = Twines.Turns(kind),
@@ -320,9 +328,22 @@ namespace BigTangle
         /// <summary>The middle of the strands that the next bite of this power takes, across the strap, -1..1: the blades go there. aim: where the player looks, for the first bite.</summary>
         public static float NextU(Strap s, float power, float aim)
         {
-            float from = s.Damage,
-                mid = from + 0.5f * min(1 - from, power / 3);
-            return lerp(-1, 1, s.flip ? 1 - mid : mid);
+            int n = Twines.Strands(s.kind),
+                from = s.begun ? s.Through : 0,
+                to = Order.Through(n, saturate(s.Damage + power / 3));
+            return (s.begun ? s.Order : new Order(n, clamp(aim, -1, 1), s.flip)).Middle(min(from, n - 1), max(to, min(from, n - 1) + 1));
+        }
+
+        /// <summary>The middle of one half (-1 or 1) of a loose strap as it hangs at this moment, relative to the centre of the ball: a sign that means the strap belongs there. hangs: how many metres hang there.</summary>
+        public float3 Middle(Strap s, int half, out float hangs)
+        {
+            var room = new NativeArray<Hank.Node>(Hank.Nodes, Allocator.Temp);
+            var lay = s.Lay;
+            var hank = new Hank(lay, half, Hank.Held(lay, half, ribbons.lays, ribbons.near, ribbons.range[s.id]), stage.View(s)?.Since ?? Hank.Rest, room);
+            hangs = hank.slack;
+            var p = hank.Point(hank.slack * 0.6f, 0, 0);
+            room.Dispose();
+            return p;
         }
 
         /// <summary>How many kinds of twine there are, and the colour of a strap for effects.</summary>
@@ -330,6 +351,9 @@ namespace BigTangle
         const int Natural = 4; // the kinds after these are the striped ones
 
         public static Color ColorOf(Strap s) => Twines.Tone(s.kind);
+
+        /// <summary>The colour of a single ply, two of three times the common one: for bits that fly off one by one.</summary>
+        public static Color PlyOf(Strap s) => Twines.Ply(s.kind, UnityEngine.Random.value < 0.34f);
 
         // ---- the marks for the player -----------------------------------------------------------------------------------------------
         /// <summary>What the hands would work on now and where along it the shears bite, and the strap to go for next. Any of them may be null.</summary>
@@ -399,6 +423,12 @@ namespace BigTangle
             Touch(s);
         }
 
+        /// <summary>Where a strap that is being pulled winds up, relative to the centre, as long as it can be seen: in front of the player that place goes with the eyes.</summary>
+        public bool Winds(Strap s, out float3 at) => stage.Winds(s, out at);
+
+        /// <summary>The strands of a strap near the player, for looking at them.</summary>
+        internal StrapView View(Strap s) => stage.View(s);
+
         void Flush(bool all)
         {
             for (int i = 0; i < stale.Count; i++)
@@ -406,7 +436,7 @@ namespace BigTangle
                 var s = stale[i];
                 var was = ribbons.lays[s.id];
                 ribbons.lays[s.id] = s.Lay;
-                if ((was.on != s.on || was.cut != s.cut) && !all)
+                if ((was.on != s.on || was.cut != s.cut || was.grow < 0.5f != s.grow < 0.5f) && !all)
                     foreach (var k in touching[s.id])
                         if (!All[k].dim)
                         {
@@ -425,7 +455,10 @@ namespace BigTangle
                 var s = dim.Dequeue();
                 s.dim = false;
                 if (s.shown)
+                {
                     stage.Relight(s);
+                    budget = 0; // that is much more work
+                }
                 else
                     ribbons.Write(s);
             }
@@ -447,6 +480,7 @@ namespace BigTangle
 
         public void Unpack(string t)
         {
+            stage.Drop();
             foreach (var s in All)
             {
                 s.on = true;

@@ -40,6 +40,7 @@ Material:
     - _Cut: {r: 0, g: 0.3, b: 0, a: 0}
     - _Form: {r: 0, g: 0, b: 0, a: 0}
     - _Line: {r: 0, g: 0, b: 0.5, a: 0}
+    - _Loud: {r: 0, g: 0, b: 0, a: 0}
     - _Shove: {r: 0, g: 0, b: 0, a: 0}
     - _Tint: {r: 1, g: 1, b: 1, a: 1}
     - _What: {r: 1, g: 0, b: 0, a: 0}

@@ -18,6 +18,19 @@ namespace BigTangle
             All["strands_many"] = p => p.StrandsMany();
             All["strands_light"] = p => p.StrandsLight();
             All["strands_switch"] = p => p.StrandsSwitch();
+            for (int kind = 0; kind < BigTangle.Straps.Kinds; kind++)
+            {
+                var one = kind;
+                All["strands_kind" + one] = p => p.StrandsKind("kind" + one, one, 9.5f, 1.15f, 0);
+            }
+            All["strands_ends"] = p => p.StrandsEnds();
+            All["strands_signs"] = p => p.StrandsSigns();
+            All["strands_state"] = p => p.StrandsState();
+            All["strands_bend"] = p => p.StrandsBend();
+            All["strands_over"] = p => p.StrandsKind("over", -1, 9.5f, 1.15f, 34);
+            All["strands_low"] = p => p.StrandsKind("low", -1, 9.5f, 1.15f, -30);
+            All["strands_dusk"] = p => p.StrandsKind("dusk", -1, 20.3f, 1.15f, 0);
+            All["strands_night"] = p => p.StrandsKind("night", -1, 23, 1.15f, 0);
         }
 
         /// <summary>Edges as smooth as in the game: four samples for every pixel.</summary>
@@ -118,69 +131,469 @@ namespace BigTangle
             Cut();
         }
 
-        /// <summary>What the twine costs: milliseconds of the main thread and bytes of garbage in a frame.</summary>
+        /// <summary>A whole strap that lies on top at the height at which somebody looks at it at this angle (0: at the height of the eyes, above 0: overhead), and stands before it.</summary>
+        Strap Before(int kind, float away, float angle, int nth)
+        {
+            Strap best = null;
+            float bd = 999,
+                high = (1.65f + away * Mathf.Sin(angle * Mathf.Deg2Rad) + 0.3f - Ball.Centre.y) / 8.86f;
+            foreach (var s in Ball.I.straps.All)
+            {
+                if (!s.on || s.cut || s.hp < 3 || kind >= 0 && s.kind != kind)
+                    continue;
+                var off = Mathf.Abs(s.at.y - high) * 40 + (Ball.I.straps.At(s.at * 8.9f) == s ? 0 : 30);
+                off += Mathf.Abs(Mathf.DeltaAngle(Mathf.Atan2(s.at.x, s.at.z) * Mathf.Rad2Deg, 180 + nth * 75)) * 0.04f;
+                if (off < bd)
+                    (best, bd) = (s, off);
+            }
+            var at = (Vector3)(best.at * 8.9f) + Ball.Centre;
+            var outward = new Vector3(best.at.x, 0, best.at.z).normalized;
+            for (float step = 0.2f; step < 4; step += 0.02f)
+            { // back until the twine is as far from the eyes as it should be
+                P.Place(at + outward * step - Vector3.up * at.y, 0);
+                if ((P.Eye - Ball.Centre).magnitude > 8.9f + away && (P.Eye - at).magnitude > away)
+                    break;
+            }
+            Aim(at);
+            return best;
+        }
+
+        /// <summary>The first cut and the pull of a strap or two, for going through it frame by frame with BT_FPS=60.</summary>
+        IEnumerator StrandsKind(string name, int kind, float hour, float away, float angle)
+        {
+            yield return Fresh();
+            Game.Hush = true;
+            Smooth();
+            Hour(hour);
+            bool first = true;
+            for (int i = 0; i < 2; i++)
+            {
+                var s = Before(kind, away, angle, i);
+                bool closed = hour > 21; // then nobody may work any more: without the hands
+                Hands.I.enabled = !closed;
+                if (closed)
+                    Ball.I.straps.Mark(s, 0.1f, null);
+                yield return Wait(0.6f);
+                if (first)
+                    Roll(name, false);
+                first = false;
+                yield return Wait(0.2f);
+                for (int k = 0; k < 6 && !s.cut; k++)
+                {
+                    if (closed)
+                        Ball.I.Snip(s, 1.1f, (Vector3)s.Point(0, 0.1f) + Ball.Centre);
+                    else
+                        yield return Press(true, 0.1f);
+                    yield return Wait(0.4f);
+                }
+                Check(s.cut, $"strap {s.id} of kind {s.kind} gives way");
+                yield return Wait(1.4f);
+                if (closed)
+                {
+                    var eye = P.Eye - Ball.Centre;
+                    Ball.I.Pull(s, P.Eye + P.Look * 0.3f - P.Up * 0.45f, 0);
+                    Ball.I.straps.Mark(Ball.I.straps.At(eye), 0, null);
+                }
+                else
+                    yield return Press(false, 0.1f);
+                yield return Wait(0.9f);
+            }
+            Hands.I.enabled = true;
+            Cut();
+            Game.Hush = false;
+        }
+
+        /// <summary>One strap of every kind, loose, from close by: the halves from the player's side and from aside, a frayed end from the side, from the front and end-on.</summary>
+        IEnumerator StrandsEnds()
+        {
+            yield return Fresh();
+            Game.Hush = true;
+            Smooth();
+            Hour(10);
+            for (int kind = 0; kind < 6; kind++)
+            {
+                var s = Before(kind, 1.15f, kind % 3 * 14 - 8, kind);
+                yield return Wait(0.3f);
+                Ball.I.Snip(s, 0.45f, (Vector3)s.Point(0, 0.1f) + Ball.Centre, true);
+                yield return Wait(1);
+                var eye = P.Eye;
+                Vector3 cut = (Vector3)s.Point(s.cutV, 0) + Ball.Centre,
+                    up = (cut - Ball.Centre).normalized;
+                Film(cut + up * 1.05f + (Vector3)s.along * 0.3f, cut, 36);
+                yield return Wait(0.2f);
+                yield return Shot($"st_ends_{kind}_bitten", false);
+                Give();
+                Ball.I.Snip(s, 3, default);
+                yield return Wait(1.6f);
+                yield return Shot($"st_ends_{kind}_eye", false);
+                var view = Ball.I.straps.View(s);
+                for (int h = 0; h < 2; h++)
+                {
+                    var (tip, way) = view.End(h);
+                    tip += Ball.Centre;
+                    var side = Vector3.Cross(way, up).normalized;
+                    Film(tip + side * 1.05f + up * 0.35f - way * 0.2f, tip - way * 0.2f, 40);
+                    yield return Wait(0.2f);
+                    yield return Shot($"st_ends_{kind}_{h}_side", false);
+                    Film(tip + way * 1.05f + up * 0.2f, tip, 30);
+                    yield return Wait(0.2f);
+                    yield return Shot($"st_ends_{kind}_{h}_on", false);
+                }
+                Give();
+            }
+            Game.Hush = false;
+        }
+
+        static readonly System.Collections.Generic.List<Vector3> points = new();
+
+        /// <summary>Goes through all strands that are drawn: how tightly the tightest bend is, in strand radii, and how near the twine comes to the eye.</summary>
+        static void Bends(ref float tight, ref float near, ref string where)
+        {
+            var skein = Vector3.zero; // on the little ball it may be bent as tightly as it likes
+            foreach (var f in Ball.I.GetComponentsInChildren<MeshFilter>())
+                if (f.name == "Ball of twine")
+                    skein = f.transform.localPosition;
+            foreach (var f in Ball.I.GetComponentsInChildren<MeshFilter>())
+            {
+                if (f.name != "Strands")
+                    continue;
+                var m = f.sharedMesh;
+                m.GetVertices(points);
+                var along = new System.Collections.Generic.List<Vector4>();
+                m.GetUVs(0, along);
+                var way = new System.Collections.Generic.List<Vector3>();
+                m.GetNormals(way);
+                int half = Twines.Most * 2,
+                    sides = points.Count > 2000 ? StrandJob.Sides : 6,
+                    rings = points.Count / half / sides,
+                    strands = (int)m.GetIndexCount(0) / ((rings - 1) * sides * 6 + (sides - 2) * 6) / 2;
+                for (int i = 0; i < strands * 2; i++)
+                for (int r = 2; r < rings - 1; r++)
+                {
+                    int At(int ring) => (ring * half + i) * sides;
+                    var (a, b, c) = (points[At(r - 1)], points[At(r)], points[At(r + 1)]);
+                    if (along[At(r)].y <= 0 || (b - skein).sqrMagnitude < 0.05f)
+                        continue;
+                    near = Mathf.Min(near, (b + Ball.Centre - P.Eye).magnitude);
+                    float d = Mathf.Min((b - a).magnitude, (c - b).magnitude),
+                        turn = Vector3.Angle(b - a, c - b) * Mathf.Deg2Rad;
+                    if (d < 0.02f || turn < 0.01f || d / turn / 0.065f > tight)
+                        continue;
+                    tight = d / turn / 0.065f;
+                    where = $"strand {i / 2}, half {i % 2}, ring {r} of {rings}, {along[At(r)].x:0.00} m, free {along[At(r)].y:0.00}";
+                }
+            }
+        }
+
+        /// <summary>Cuts straps all around the ball and watches every strand in every frame: no bend may be tighter than the twine allows, and none of it may come into the player's face.</summary>
+        IEnumerator StrandsBend()
+        {
+            yield return Fresh();
+            Game.Hush = true;
+            Hour(10);
+            string[] when = { "bitten", "falling", "hanging", "coming off" };
+            var worst = new[] { 99f, 99f, 99f, 99f };
+            var close = new[] { 99f, 99f, 99f, 99f };
+            for (int i = 0; i < 18; i++)
+            {
+                var s = Before(-1, 1.15f, i % 3 * 14 - 8, i);
+                yield return Wait(0.2f);
+                Hands.I.enabled = false;
+                for (int step = 0; step < 4; step++)
+                {
+                    if (step == 0)
+                        Ball.I.Snip(s, 1.1f, (Vector3)s.Point(0.2f, 0.1f) + Ball.Centre, i % 2 == 0);
+                    if (step == 1)
+                        Ball.I.Snip(s, 3, default);
+                    if (step == 3)
+                        Ball.I.Pull(s, P.Eye + P.Look * 0.3f - P.Up * 0.45f, 0);
+                    float tight = 99,
+                        near = 99;
+                    string where = "";
+                    for (
+                        float t = 0;
+                        t
+                            < (
+                                step == 0 ? 0.5f
+                                : step == 1 ? 1
+                                : step == 2 ? 0.3f
+                                : 0.45f
+                            );
+                        t += Time.deltaTime
+                    )
+                    {
+                        yield return null;
+                        Bends(ref tight, ref near, ref where);
+                    }
+                    worst[step] = Mathf.Min(worst[step], tight);
+                    close[step] = Mathf.Min(close[step], near);
+                    if (tight < 2)
+                        Log($"strap {s.id} {when[step]}: bent to {tight:0.0} radii, {where}; {near:0.00} m from the eye");
+                    if (tight < 1 && step == 2)
+                        yield return Shot("st_bend_" + s.id, false);
+                }
+                Hands.I.enabled = true;
+            }
+            for (int i = 0; i < 4; i++)
+                Log($"{when[i]}: tightest bend {worst[i]:0.0} radii, {close[i]:0.00} m from the eye");
+            Check(Mathf.Min(worst[0], worst[1], worst[2]) > 2, "no strand bends tighter than it is thick");
+            Check(Mathf.Min(close[1], close[2]) > 0.55f, "nothing hangs in the face");
+            Game.Hush = false;
+        }
+
+        /// <summary>What must stay true when straps are worn, grow back or are put back in the middle of a pull.</summary>
+        IEnumerator StrandsState()
+        {
+            yield return Fresh();
+            Hour(10);
+            yield return WalkUp(0, 2.6f, 4);
+            yield return Wait(1);
+            var ball = Ball.I;
+            var near = new System.Collections.Generic.List<Strap>();
+            ball.straps.Near(P.Eye - Ball.Centre, 2.5f, near);
+
+            // worn by the gloves at one place, snipped at another: the wound stays
+            var s = near[0];
+            ball.Wear(s, 1.1f, On(s, 0.3f));
+            yield return Wait(0.3f);
+            var (v, u) = (s.cutV, s.cutU);
+            int through = s.Through;
+            ball.Snip(s, 1, On(s, -0.3f));
+            Check(
+                s.begun && Mathf.Abs(v - 0.3f) < 0.02f && v == s.cutV && u == s.cutU && s.Through > through,
+                $"the wound stays where it was first hurt: {v:0.00}, then {s.cutV:0.00}"
+            );
+
+            // put back in the middle of a pull: drawn once, not twice
+            s = near[1];
+            var kept = ball.straps.Pack();
+            ball.Cut(s);
+            yield return Wait(1);
+            ball.Pull(s, P.Eye, 0);
+            yield return Wait(0.1f);
+            ball.straps.Unpack(kept);
+            int twice = 0;
+            for (float t = 0; t < 1.5f; t += Time.deltaTime)
+            {
+                yield return null;
+                foreach (var x in ball.straps.All)
+                    if (x.shown != (ball.straps.View(x) != null))
+                        twice++;
+            }
+            Check(twice == 0, $"every strap is drawn either as strands or as a ribbon ({twice} were not)");
+
+            // pulled and grown back: the same light as if everything were drawn anew
+            for (int i = 0; i < ball.straps.All.Count; i += 3)
+            {
+                ball.Cut(ball.straps.All[i]);
+                ball.Pull(ball.straps.All[i], P.Eye, 0);
+            }
+            yield return Wait(2);
+            for (int i = 0; i < ball.straps.All.Count; i += 3)
+            {
+                var x = ball.straps.All[i];
+                x.Mend();
+                x.on = true;
+                x.grow = 0;
+                ball.straps.Touch(x);
+            }
+            yield return Wait(5);
+            var lit = Lit();
+            foreach (var x in ball.straps.All)
+                ball.straps.Touch(x);
+            yield return Wait(1);
+            var anew = Lit();
+            float off = 0;
+            for (int i = 0; i < lit.Count; i++)
+                off = Mathf.Max(off, Mathf.Abs(lit[i] - anew[i]));
+            Check(lit.Count > 1000 && off < 0.02f, $"after growing back the light is right, at most {off:0.000} off at {lit.Count} places");
+        }
+
+        /// <summary>The light on all ribbons.</summary>
+        static System.Collections.Generic.List<float> Lit()
+        {
+            var sum = new System.Collections.Generic.List<float>();
+            foreach (var f in Ball.I.GetComponentsInChildren<MeshFilter>())
+                if (f.sharedMesh && f.sharedMesh.name.StartsWith("Straps "))
+                {
+                    using var data = Mesh.AcquireReadOnlyMeshData(f.sharedMesh);
+                    foreach (var x in data[0].GetVertexData<RibbonJob.Vert>())
+                        sum.Add(x.normal.w);
+                }
+            return sum;
+        }
+
+        const float Dear = 0.6f, // milliseconds of the main thread that the twine may cost on average, and in the worst frame
+            Dearest = 1.2f;
+        double mean,
+            worst;
+
+        /// <summary>What the twine costs: milliseconds of the main thread in a frame.</summary>
         IEnumerator Measure(string what, float seconds, System.Action<float> each = null)
         {
-            using var time = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "Straps", 1024);
+            using var time = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "Straps", 8192);
             for (float t = 0; t < seconds; t += Time.deltaTime)
             {
                 each?.Invoke(t);
                 yield return null;
             }
-            double sum = 0,
-                most = 0;
+            double sum = 0;
+            worst = 0;
             for (int i = 0; i < time.Count; i++)
             {
                 var ms = time.GetSample(i).Value * 1e-6;
                 sum += ms;
-                most = System.Math.Max(most, ms);
+                worst = System.Math.Max(worst, ms);
             }
-            Log($"cost {what}: {sum / Mathf.Max(1, time.Count):0.000} ms on average, {most:0.000} at most, {time.Count} frames");
+            mean = sum / Mathf.Max(1, time.Count);
+            Log($"cost {what}: {mean:0.000} ms on average, {worst:0.000} at most, {time.Count} frames");
         }
 
-        /// <summary>Garbage: many updates in one go, with nothing else in between.</summary>
-        static void Garbage(string what)
+        /// <summary>Garbage: many updates in one go, with nothing else in between. each: what happens before every one of them.</summary>
+        void Garbage(string what, System.Action<int> each = null)
         {
-            var was = System.GC.GetAllocatedBytesForCurrentThread();
+            var eyes = cam.transform;
+            var (at, look) = (eyes.position, eyes.rotation);
+            long sum = 0;
             for (int i = 0; i < 200; i++)
+            {
+                each?.Invoke(i);
+                var was = System.GC.GetAllocatedBytesForCurrentThread();
                 Ball.I.straps.Update(0.008f);
-            Log($"garbage {what}: {System.GC.GetAllocatedBytesForCurrentThread() - was} bytes in 200 updates");
+                sum += System.GC.GetAllocatedBytesForCurrentThread() - was;
+            }
+            eyes.SetPositionAndRotation(at, look);
+            Check(sum == 0, $"no garbage {what}: {sum} bytes in 200 updates");
         }
 
+        /// <summary>The speed of the twine, as a test: six straps that are cut at once and then pulled, standing, walking. The machine may be busy with something else, so every part has three tries.</summary>
         IEnumerator StrandsCost()
         {
             yield return Fresh();
             Hour(10);
             yield return WalkUp(0, 2.8f, 6);
             yield return Wait(1);
-            yield return Measure("standing", 2);
-            Garbage("standing");
-            yield return Measure("walking along the ball", 4, _ => Controls.Bot.move = new Vector2(1, 0.25f));
-            Idle();
-            yield return WalkUp(0, 2.8f, 6);
             var near = new System.Collections.Generic.List<Strap>();
-            Ball.I.straps.Near(P.Eye - Ball.Centre, 3.5f, near);
-            int n = 0;
-            foreach (var s in near)
-                if (!s.cut && n++ < 6)
-                    Ball.I.Cut(s);
-            Garbage("six of them in the air");
-            n = 0;
-            foreach (var s in near)
-                if (n++ < 6)
+            void Near()
+            {
+                Ball.I.straps.Near(P.Eye - Ball.Centre, 3.5f, near);
+                near.RemoveRange(6, near.Count - 6);
+            }
+            var stand = P.Feet;
+            void Heal()
+            {
+                P.Place(stand, 0);
+                foreach (var s in near)
+                {
                     s.Mend();
+                    s.on = true;
+                    Ball.I.straps.Touch(s);
+                }
+            }
+            Near();
+            Check(near.Count == 6, "six straps in reach");
+            var cases = new (string what, float seconds, System.Action begin, System.Action<float> each)[]
+            {
+                ("standing", 2, null, null),
+                (
+                    "cutting six at once",
+                    1,
+                    () =>
+                    {
+                        Near();
+                        foreach (var s in near)
+                            Ball.I.Cut(s);
+                    },
+                    null
+                ),
+                (
+                    "pulling six at once",
+                    0.6f,
+                    () =>
+                    {
+                        foreach (var s in near)
+                            Ball.I.Pull(s, P.Eye, 0);
+                    },
+                    null
+                ),
+                ("walking around the ball", 4, null, t => P.Place(Quaternion.Euler(0, t * 24, 0) * stand, t * 24)),
+            };
+            var good = new bool[cases.Length];
+            for (int go = 0; go < 3; go++)
+            {
+                for (int i = 0; i < cases.Length; i++)
+                {
+                    var (what, seconds, begin, each) = cases[i];
+                    begin?.Invoke();
+                    yield return Measure(what, seconds, each);
+                    Idle();
+                    good[i] |= mean <= Dear && worst <= Dearest;
+                }
+                Heal();
+                yield return Wait(1.5f);
+            }
+            for (int i = 0; i < cases.Length; i++)
+                Check(good[i], $"{cases[i].what}: at most {Dear} ms on average and {Dearest} ms in the worst frame");
+
+            Garbage("standing");
+            var from = cam.transform.position - Ball.Centre;
+            Garbage("walking", i => cam.transform.position = Ball.Centre + Quaternion.Euler(0, i * 0.4f, 0) * from);
+            Near();
+            Garbage("cutting", i =>
+            {
+                if (i % 10 != 0 || i / 10 >= near.Count)
+                    return;
+                var s = near[i / 10];
+                s.hp = 0;
+                s.cut = true;
+                Ball.I.straps.Touch(s);
+            });
+            Garbage("pulling", i =>
+            {
+                if (i % 10 == 0 && i / 10 < near.Count)
+                    Ball.I.straps.Pull(near[i / 10], P.Eye - Ball.Centre, 0.5f);
+            });
+        }
+
+        /// <summary>The signs while somebody works: the old line has to be gone, and the new one there, at once, and no line may stay around a strap that is coming off.</summary>
+        IEnumerator StrandsSigns()
+        {
+            yield return Fresh();
+            Game.Hush = true;
+            Hour(10);
+            yield return WalkUp(8, 2.6f, 4);
             yield return Wait(0.5f);
-            n = 0;
-            foreach (var s in near)
-                if (n++ < 6)
-                    Ball.I.Cut(s);
-            Check(n >= 6, "six straps in reach");
-            yield return Measure("cutting six at once", 1);
-            n = 0;
-            foreach (var s in near)
-                if (n++ < 6)
-                    Ball.I.Pull(s, P.Eye, 0);
-            yield return Measure("pulling six at once", 0.5f);
+            float since = 0,
+                old = 0,
+                fresh = 0;
+            Strap was = null;
+            bool wasCut = false,
+                reached = true;
+            int changes = 0,
+                wrong = 0;
+            for (float t = 0; t < 9; t += Time.deltaTime)
+            {
+                var aim = Hands.I.Target;
+                Controls.Bot.cut = aim is { cut: false } && t % 0.3f < 0.15f;
+                Controls.Bot.take = aim is { cut: true } && t % 0.9f > 0.75f;
+                yield return null;
+                var now = Ball.I.straps.Target ?? Ball.I.straps.Next;
+                if (now != was || now != null && now.cut != wasCut)
+                    (was, wasCut, since, reached, changes) = (now, now is { cut: true }, 0, false, changes + 1);
+                since += Time.deltaTime;
+                if (Outline.Around is { on: false })
+                    wrong++;
+                if (Outline.Around != now && Outline.Around != null)
+                    old = Mathf.Max(old, since);
+                if (!reached && now != null && Outline.Around == now && Outline.Strength > 0.95f)
+                    (reached, fresh) = (true, Mathf.Max(fresh, since));
+            }
+            Idle();
+            Log($"{changes} changes: the old line is gone after {old:0.000} s at most, the new one there after {fresh:0.000} s");
+            Check(changes >= 4, "it goes from strap to strap");
+            Check(wrong == 0, $"no line around a strap that has gone ({wrong} frames)");
+            Check(old <= 0.07f && fresh <= 0.17f, "the signs change at once");
+            Game.Hush = false;
         }
 
         /// <summary>A rocket cuts two dozen straps, the gloves and others pull many from near and far.</summary>

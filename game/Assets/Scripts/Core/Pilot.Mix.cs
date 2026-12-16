@@ -14,6 +14,65 @@ namespace BigTangle
             All["mix_short"] = p => p.MixFirst(24, 4);
             All["mix_hush"] = p => p.MixHush();
             All["mix_signs"] = p => p.MixSigns();
+            All["mix_kits"] = p => p.MixKits();
+        }
+
+        /// <summary>The same pull with everything that can be bought, with a basket that is full, at night on a small machine, and into a panel: one film.</summary>
+        IEnumerator MixKits()
+        {
+            yield return Fresh();
+            Game.Hush = true;
+            S.stats.straps = 9;
+            Hour(10.5f);
+            Face(0, 2);
+            yield return Wait(0.6f);
+            Roll("kits", true);
+            foreach (var (shears, gloves, full, light) in new[] { (4, 2, false, false), (3, 1, true, false), (2, 0, false, true) })
+            {
+                Pair(shears);
+                S.items.RemoveAll(i => i.StartsWith("gloves_"));
+                for (int g = 1; g <= gloves; g++)
+                    S.items.Add("gloves_" + g);
+                S.basket[0] = full ? E.BasketSize - 2 : 0;
+                for (int i = 1; i < S.basket.Length; i++)
+                    S.basket[i] = 0;
+                Game.Light = light;
+                if (light)
+                    Hour(20.5f);
+                var s = Face(90, 1.3f, shears);
+                Aim((Vector3)s.Point(0, 0) + Ball.Centre);
+                yield return Wait(0.5f);
+                Log($"shears {shears}, gloves {gloves}, at frame {frame}");
+                for (int i = 0; i < 5 && Hands.I.Target is { cut: false }; i++)
+                    yield return Press(true, 0.35f);
+                yield return Wait(0.5f);
+                int had = S.stats.straps;
+                yield return Press(false, 0.1f);
+                yield return Wait(1.4f);
+                Check(S.stats.straps >= had + (gloves >= 2 ? 2 : 1), $"{S.stats.straps - had} straps in one go");
+                Check(!full || E.BasketCount == E.BasketSize, "no more than fits");
+            }
+            // a panel opens while the little balls are in the air
+            foreach (var wait in new[] { 0.2f, 0.45f, 0.6f, 0.8f })
+            {
+                if (Hands.I.Slack == null)
+                {
+                    Hour(10.5f);
+                    var s = Face(0, 1.3f, (int)(wait * 10));
+                    Aim((Vector3)s.Point(0, 0) + Ball.Centre);
+                    Ball.I.Cut(s);
+                    yield return Wait(0.7f);
+                }
+                yield return Press(false, 0.1f);
+                yield return Wait(wait);
+                Ui.Open(Panel.Pause);
+                yield return Settle();
+                Check(!Outline.Drawn, "nothing is marked behind it");
+                Ui.Close();
+                yield return Wait(1);
+            }
+            Cut();
+            Game.Light = Game.Hush = false;
         }
 
         IEnumerator MixFirst(float seconds, int straps)
@@ -26,7 +85,8 @@ namespace BigTangle
             bool cut = false;
             float held = 0,
                 gather = 0,
-                last = 0;
+                last = 0,
+                lost = 0;
             int done = 0,
                 over = 0;
             for (float t = 0; t < seconds && done < straps; t += Time.deltaTime)
@@ -64,14 +124,19 @@ namespace BigTangle
                         held = -0.5f;
                     continue;
                 }
+                if (h.Clearing)
+                    continue;
                 if (h.Target == null)
                 {
                     on = null;
                     if (h.Next == null)
                     {
+                        if ((lost += Time.deltaTime) > 3)
+                            break; // nothing left to snip from here: the list sends everybody to the barn now
                         Controls.Bot.look = new Vector2(50, 0) * Time.deltaTime;
                         continue;
                     }
+                    lost = 0;
                     Face(h.NextAt, 2.4f);
                     Controls.Bot.move = (h.NextAt - P.Eye).magnitude > 2.4f ? Vector2.up : Vector2.zero;
                     continue;
@@ -113,8 +178,8 @@ namespace BigTangle
         static IEnumerator Settle()
         {
             yield return new WaitForSecondsRealtime(0.3f);
-            for (float t = 0; t < 0.3f; t += Time.unscaledDeltaTime)
-                yield return null;
+            for (float t = 0; t < 0.3f; t += Mathf.Min(Time.unscaledDeltaTime, 0.05f))
+                yield return null; // a frame that took long still counts as one
         }
 
         /// <summary>Nothing may be marked while the player is not in charge.</summary>
@@ -153,7 +218,8 @@ namespace BigTangle
             int frames = 0,
                 apart = 0,
                 off = 0,
-                pips = 0;
+                pips = 0,
+                said = 0;
             var g = new System.Random(3);
             for (int i = 0; i < 14; i++)
             {
@@ -169,6 +235,8 @@ namespace BigTangle
                     frames++;
                     if (s.Target != h.Target || s.Next != h.Next || Guide.I.Strap != null && Guide.I.Strap != (h.Target ?? h.Next))
                         apart++;
+                    if (Disagree() is { } words && said++ < 12)
+                        Log("not the same: " + words);
                     if (h.Target == null)
                         continue;
                     var v = BigTangle.Straps.Along(h.Target, h.TargetAt - Ball.Centre);
@@ -181,6 +249,7 @@ namespace BigTangle
                 Idle();
             }
             Check(apart == 0, $"all signs speak of the same strap in {frames - apart} of {frames} frames");
+            Check(said == 0, $"picture, word and list say the same: {said} frames not");
             Check(off < frames / 100, $"the shears go where the chalk is: {off} frames of {frames} not");
             Check(pips == 0, "the crosshair counts the bites that are left");
             Game.Hush = false;

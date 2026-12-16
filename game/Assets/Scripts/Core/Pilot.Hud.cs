@@ -14,6 +14,7 @@ namespace BigTangle
             All["ui_icons"] = p => p.UiIcons();
             All["hud"] = p => p.HudTour();
             All["hud_sizes"] = p => p.HudSizes();
+            All["hud_crowd"] = p => p.HudCrowd();
             All["title"] = p => p.TitleTour();
             All["title_sizes"] = p => p.TitleSizes();
             All["pad"] = p => p.PadTour();
@@ -59,6 +60,34 @@ namespace BigTangle
             Hour(14.3f);
         }
 
+        /// <summary>Do two parts of the HUD touch? Then who and where.</summary>
+        static string Touching(out bool any)
+        {
+            any = false;
+            var parts = Hud.I.Parts;
+            for (int i = 0; i < parts.Count; i++)
+            for (int k = i + 1; k < parts.Count; k++)
+                if (parts[i].Covers is { width: > 1 } a && parts[k].Covers is { width: > 1 } b)
+                    if (Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin) > 3 && Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin) > 3)
+                    {
+                        any = true;
+                        return parts[i].GetType().Name + " on " + parts[k].GetType().Name;
+                    }
+            return "";
+        }
+
+        /// <summary>Two parts may pass each other on their way. What still touches after most of a second rests there.</summary>
+        static IEnumerator Settled()
+        {
+            for (float t = 0; t < 0.7f; t += Time.deltaTime)
+            {
+                Touching(out var any);
+                if (!any)
+                    yield break;
+                yield return null;
+            }
+        }
+
         /// <summary>No two parts of the HUD may touch.</summary>
         static void Apart(string where)
         {
@@ -90,6 +119,82 @@ namespace BigTangle
             Check(bad == 0, where + ": " + list.Count + " parts side by side");
         }
 
+        /// <summary>Everything that can happen does, at random moments, on every size of screen. Two parts may pass each other, but none may rest on another.</summary>
+        IEnumerator HudCrowd()
+        {
+            yield return Fresh();
+            Player.I.Place(new Vector3(-3, 0, -12.4f), 10);
+            Player.I.Pitch = -14;
+            yield return Wait(2.5f);
+            Busy();
+            var rng = new System.Random(7);
+            var took = new System.Collections.Generic.Dictionary<string, float>();
+            var ribbons = new[] { "calm", "free" };
+            foreach (
+                var (w, h, big) in new[]
+                {
+                    (1600, 900, false),
+                    (1280, 720, true),
+                    (2560, 1080, false),
+                    (2340, 1080, false),
+                    (2048, 1536, false),
+                    (2048, 1536, true),
+                }
+            )
+            {
+                Game.Prefs.bigText = big;
+                yield return Resize(w, h);
+                yield return Wait(0.5f);
+                took.Clear();
+                float next = 0;
+                for (float t = 0; t < 22; t += Time.deltaTime)
+                {
+                    if ((next -= Time.deltaTime) < 0)
+                    {
+                        next = 0.25f + (float)rng.NextDouble() * 0.9f;
+                        switch (rng.Next(7))
+                        {
+                            case 0:
+                                Bus.Run(rng.Next(3, 40), 1.7f);
+                                break;
+                            case 1:
+                                Bus.Say(Speaker.Hank, "Everything's for sale but the truck. Make an offer on the truck, go on, I dare you.");
+                                break;
+                            case 2:
+                                Bus.Say(Speaker.Dot, "Basket's full. Barn's the big red one.");
+                                break;
+                            case 3:
+                                Bus.Note("The basket is full. Sell it at the Yarn Barn");
+                                break;
+                            case 4:
+                                S.ribbons.Clear();
+                                Bus.Ribbon(ribbons[rng.Next(2)]);
+                                break;
+                            case 5:
+                                Bus.Banner("The Slack Shack", "Now open");
+                                break;
+                            case 6:
+                                Hands.I.Select(rng.Next(2) == 0 ? "pins" : "auto");
+                                break;
+                        }
+                    }
+                    yield return null;
+                    if (Touching(out var any) is var pair && any)
+                        took[pair] = took.TryGetValue(pair, out var o) ? o + Time.deltaTime : Time.deltaTime;
+                }
+                float worst = 0;
+                foreach (var (who, sum) in took)
+                {
+                    worst = Mathf.Max(worst, sum);
+                    Log($"    {who}: {sum:0.00} s");
+                }
+                Check(worst < 0.7f, $"{w}x{h}{(big ? " big" : "")}: in 22 crowded seconds nothing lies on anything for longer than {worst:0.00} s");
+                yield return Shot($"hud_crowd_{w}x{h}{(big ? "_big" : "")}");
+            }
+            Game.Prefs.bigText = false;
+            yield return Resize(1600, 900);
+        }
+
         /// <summary>The HUD on five screens, with everything on it.</summary>
         IEnumerator HudSizes()
         {
@@ -111,6 +216,7 @@ namespace BigTangle
                 }
                 yield return Wait(2.2f);
                 Log(w + "x" + h + " stage " + HudFrame.W + " x " + HudFrame.H);
+                yield return Settled();
                 Apart(w + "x" + h);
                 yield return Shot("hud_" + w + "x" + h);
             }
@@ -119,10 +225,12 @@ namespace BigTangle
             Bus.Say(Speaker.Worsted, "Ms. Loomis. And this must be the help. My family has waited a long time. Shall we say one million dollars?");
             Bus.Ribbon("free");
             yield return Wait(2f);
+            yield return Settled();
             Apart("big text");
             yield return Shot("hud_big");
             yield return Resize(2048, 1536);
             yield return Wait(1f);
+            yield return Settled();
             Apart("big text 4:3");
             yield return Shot("hud_big_43");
             Game.Prefs.bigText = false;
@@ -664,6 +772,7 @@ namespace BigTangle
             Finger(1, off, mid);
             yield return Wait(0.2f);
             Clear("phone");
+            yield return Settled();
             Apart("phone");
             var from = Player.I.Feet;
             Finger(2, on, mid);
@@ -726,6 +835,7 @@ namespace BigTangle
             Ui.I.Stage.schedule.Execute(() => { });
             yield return Wait(2.4f);
             Clear("phone, busy");
+            yield return Settled();
             Apart("phone, busy");
             yield return Shot("touch_busy");
             if (Hud.I.Part<HudBelt>().Tap is { } belt)
@@ -742,6 +852,7 @@ namespace BigTangle
             HudFrame.Notch = new Vector4(0.045f, 0, 0.045f, 0.03f);
             yield return Wait(0.5f);
             Clear("phone with a notch");
+            yield return Settled();
             Apart("phone with a notch");
             yield return Shot("touch_notch");
             HudFrame.Notch = default;
@@ -750,6 +861,7 @@ namespace BigTangle
             Bus.Say(Speaker.Hank, "Everything's for sale but the truck. Make an offer on the truck, go on, I dare you.");
             yield return Wait(1.6f);
             Clear("tablet");
+            yield return Settled();
             Apart("tablet");
             yield return Shot("touch_tablet");
             UnityEngine.InputSystem.InputSystem.RemoveDevice(glass);

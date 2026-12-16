@@ -31,7 +31,13 @@ namespace BigTangle
                 size;
             public int owner;
             public Vector3 hold;
+
+            /// <summary>For twine off a strap: of which kind it is, counted from 1. 0: just twine.</summary>
+            public byte kind;
         }
+
+        /// <summary>Instead of an owner: it hops, and then it goes into the basket of the player.</summary>
+        const int Hopper = -2;
 
         public const float Radius = 0.16f;
         const float Gravity = 15f;
@@ -65,7 +71,8 @@ namespace BigTangle
         };
         readonly Mesh[] mesh = new Mesh[10];
         readonly Matrix4x4[][] grid = new Matrix4x4[10][];
-        readonly Vector4[] woolTint = new Vector4[511];
+        readonly Vector4[] woolTint = new Vector4[511],
+            twineTint = new Vector4[511];
         readonly int[] fill = new int[10];
         MaterialPropertyBlock plain,
             tinted;
@@ -111,6 +118,60 @@ namespace BigTangle
                     owner = -1,
                 }
             );
+        }
+
+        /// <summary>What becomes of a strap: a ball of its own twine. catches: it hops, and then the player's basket gets it if there is room, see Claim.</summary>
+        public void Spawn(Strap s, Vector3 at, Vector3 v, bool catches)
+        {
+            Spawn(Mat.Twine, at, v);
+            var a = All[^1];
+            a.kind = (byte)(s.kind + 1);
+            if (catches)
+            {
+                a.owner = Hopper;
+                due++;
+            }
+            All[^1] = a;
+        }
+
+        int due; // so many of them hop at the moment
+        const float Hop = 0.2f;
+
+        /// <summary>Sends the pieces of the last strap that have hopped long enough to the basket. Without room they stay what they are: yarn that lies around. Returns how many are still in the air.</summary>
+        public int Claim(int room)
+        {
+            if (due == 0)
+                return 0;
+            due = 0;
+            foreach (var a in All)
+                if (a.state == State.ToBasket)
+                    room -= a.n;
+            for (int i = 0; i < All.Count; i++)
+            {
+                var a = All[i];
+                if (a.owner != Hopper)
+                    continue;
+                if (a.state is State.Free or State.Rest)
+                {
+                    due++;
+                    if (a.age < Hop + due * 0.03f)
+                        continue;
+                    if (room >= a.n)
+                    {
+                        a.state = State.ToBasket;
+                        a.age = 0;
+                        room -= a.n;
+                    }
+                    else
+                        a.owner = -1;
+                }
+                else if (a.state == State.ToBasket)
+                    due++;
+                else
+                    a.owner = -1;
+                All[i] = a;
+            }
+            return due;
         }
 
         /// <summary>Too many balls: two that lie around become one fatter one. Nothing is ever lost.</summary>
@@ -365,6 +426,7 @@ namespace BigTangle
                         a.p += a.v * dt;
                         if (a.age > 2.5f)
                         {
+                            a.owner = -1;
                             a.state = State.Free;
                             a.age = 0;
                         }
@@ -502,6 +564,8 @@ namespace BigTangle
                 grid[k][fill[k]] = Matrix4x4.TRS(a.p, a.q, Vector3.one * (a.size * pop * Mathf.SmoothStep(0.12f, 1, ((a.p - eye).magnitude - 0.35f) / 1.05f)));
                 if (k == 1)
                     woolTint[fill[k]] = Wool[a.tint % Wool.Length];
+                else if (k == 0)
+                    twineTint[fill[k]] = new Vector4(1, 1, 1, -a.kind); // the shader knows the colours of the twine
                 if (++fill[k] == 511)
                     Flush(k, mat);
             }
@@ -516,9 +580,9 @@ namespace BigTangle
                 fill[k] = 0;
                 return;
             }
-            var pb = k == 1 ? tinted : plain;
-            if (k == 1)
-                pb.SetVectorArray(Tint, woolTint);
+            var pb = k < 2 ? tinted : plain;
+            if (k < 2)
+                pb.SetVectorArray(Tint, k == 1 ? woolTint : twineTint);
             else if (pb.isEmpty)
             {
                 var w = new Vector4[511];

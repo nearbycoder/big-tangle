@@ -440,7 +440,7 @@ namespace BigTangle
                 return "hand";
             if (h.Special != "auto")
                 return h.Special;
-            if (h.Whole == null && h.HasSeen && h.Seen.dist < Hands.Reach && h.Seen.strap == null)
+            if (h.Target == null && h.HasSeen && h.Seen.dist < Hands.Reach && h.Seen.strap == null)
                 return h.Seen.mat switch
                 {
                     Mat.Cable when E.Tier("grinder") > 0 => "grinder",
@@ -485,6 +485,11 @@ namespace BigTangle
                 pull.word.text = drop;
             Glow(snip, live && h.Special == "auto" && h.Target is { cut: false });
             Glow(pull, live && h.Target is { cut: true });
+            if (h.Nudges != nudges)
+            {
+                nudges = h.Nudges;
+                pull.squash.v += 9;
+            }
             use.glow = use.want ? 1 : 0;
             list.glow = 0;
             foreach (var k in knobs)
@@ -542,6 +547,7 @@ namespace BigTangle
             }
         }
 
+        int nudges;
         Vector2 drawn,
             drawnAt;
 
