@@ -52,5 +52,5 @@ jobs:
           exit 0
           S
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: "${{ matrix.api }}", target: google_apis, arch: x86_64, profile: pixel_5, cores: 4, ram-size: 6144M, disable-animations: true, emulator-options: -no-window -gpu ${{ matrix.gpu }} -feature Vulkan,GLESDynamicVersion -no-snapshot -noaudio -no-boot-anim, script: bash try.sh }
+        with: { api-level: "${{ matrix.api }}", target: google_apis, arch: x86_64, profile: pixel_5, cores: 4, ram-size: 6144M, disable-animations: true, emulator-options: "-no-window -gpu ${{ matrix.gpu }} -feature Vulkan,GLESDynamicVersion -no-snapshot -noaudio -no-boot-anim", script: bash try.sh }
       - { uses: actions/upload-artifact@v5, if: always(), with: { name: "android-${{ matrix.api }}-${{ matrix.gpu }}", path: shots } }
