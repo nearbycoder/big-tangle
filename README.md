@@ -69,4 +69,4 @@ tools/build.sh linux web                         # players in build/players
 
 ## Licence
 
-[MIT](LICENSE), code, models and sounds alike. The fonts are Bungee, Overpass and Pacifico, under the SIL Open Font License.
+[MIT](LICENSE), code, models and sounds alike. The fonts are Bungee, Overpass and Pacifico, under the SIL Open Font License; the licence texts are next to them in `game/Assets/Resources/UI/Fonts`.
