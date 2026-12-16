@@ -48,7 +48,23 @@ namespace BigTangle
         bool duskDone,
             eveningDone;
         readonly Dictionary<string, float> barkAt = new();
-        static readonly HashSet<string> Once = new() { "start", "walkup", "twine", "cutready", "firstoff", "hose", "cable", "knotseen", "hum", "silk", "pearl", "slackopen", "worsted", "tower" };
+        static readonly HashSet<string> Once = new()
+        {
+            "start",
+            "walkup",
+            "twine",
+            "cutready",
+            "firstoff",
+            "hose",
+            "cable",
+            "knotseen",
+            "hum",
+            "silk",
+            "pearl",
+            "slackopen",
+            "worsted",
+            "tower",
+        };
 
         // ---- waking up ------------------------------------------------------------------------------------------------------------
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

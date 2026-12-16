@@ -174,7 +174,9 @@ namespace BigTangle
                     if (Hands.I.Target != null || Hands.I.Digging && kit != "")
                         there++;
                     else
-                        Log($"nothing at {P.Feet} yaw {P.Yaw:0} pitch {P.Pitch:0}, seen {(Hands.I.HasSeen ? Hands.I.Seen.mat + " " + Hands.I.Seen.dist.ToString("0.0") : "-")}, next {Hands.I.Next?.id}");
+                        Log(
+                            $"nothing at {P.Feet} yaw {P.Yaw:0} pitch {P.Pitch:0}, seen {(Hands.I.HasSeen ? Hands.I.Seen.mat + " " + Hands.I.Seen.dist.ToString("0.0") : "-")}, next {Hands.I.Next?.id}"
+                        );
                     Strap was = Hands.I.Target,
                         before = null;
                     for (float t = 0; t < 2; t += Time.deltaTime)
@@ -267,7 +269,9 @@ namespace BigTangle
                     if (h.Target == null || kit == "rake_1" && h.Digging && h.Target is { cut: false })
                     {
                         if (idle < 4 && idle + Time.deltaTime >= 4)
-                            Log($"stuck at {P.Feet} yaw {P.Yaw:0} pitch {P.Pitch:0} gap {Gap:0.00}, next {h.Next?.id} at {h.NextAt}, seen {(h.HasSeen ? h.Seen.mat + " " + h.Seen.strap?.id + " " + h.Seen.dist.ToString("0.0") : "-")}");
+                            Log(
+                                $"stuck at {P.Feet} yaw {P.Yaw:0} pitch {P.Pitch:0} gap {Gap:0.00}, next {h.Next?.id} at {h.NextAt}, seen {(h.HasSeen ? h.Seen.mat + " " + h.Seen.strap?.id + " " + h.Seen.dist.ToString("0.0") : "-")}"
+                            );
                         idle += Time.deltaTime;
                         longest = Mathf.Max(longest, idle);
                         if (h.Next != null)
@@ -320,7 +324,9 @@ namespace BigTangle
                         if (t.hp >= hp)
                         {
                             wrong++;
-                            Log($"pressed on {t.id} at {far:0.00} m, {away:0} off, nothing happened, target now {h.Target?.id}, speed {P.Velocity.magnitude:0.0}, far {(h.TargetAt - P.Eye).magnitude:0.00}, swing on {h.Seen.strap?.id}");
+                            Log(
+                                $"pressed on {t.id} at {far:0.00} m, {away:0} off, nothing happened, target now {h.Target?.id}, speed {P.Velocity.magnitude:0.0}, far {(h.TargetAt - P.Eye).magnitude:0.00}, swing on {h.Seen.strap?.id}"
+                            );
                         }
                     }
                 }
@@ -369,7 +375,9 @@ namespace BigTangle
                     Controls.Bot.take = cut && held > 0 && held < 0.1f;
                 }
                 if (t > shots * 1.5f && shots < 16)
-                    Log($"t {t:0.0} clock {Time.unscaledTime:0.0} step {Time.unscaledDeltaTime:0.000} target {h.Target?.id} next {h.Next?.id} | {Guide.I.Step} | {string.Join(" ", S.barked)}");
+                    Log(
+                        $"t {t:0.0} clock {Time.unscaledTime:0.0} step {Time.unscaledDeltaTime:0.000} target {h.Target?.id} next {h.Next?.id} | {Guide.I.Step} | {string.Join(" ", S.barked)}"
+                    );
                 if (t > shots * 1.5f)
                     shots++;
                 yield return null;

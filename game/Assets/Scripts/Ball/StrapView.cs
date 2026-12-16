@@ -125,7 +125,16 @@ namespace BigTangle
                 for (int r = 0; r < length; r++)
                 for (int j = 0; j < sides; j++)
                 {
-                    fixedPart[o + r * sides + j] = new Color32((byte)strand, (byte)(j * 255 / sides), (byte)ply, (byte)(ply == 0 ? 0 : r == length - 1 ? 255 : r * 240 / (length - 2)));
+                    fixedPart[o + r * sides + j] = new Color32(
+                        (byte)strand,
+                        (byte)(j * 255 / sides),
+                        (byte)ply,
+                        (byte)(
+                            ply == 0 ? 0
+                            : r == length - 1 ? 255
+                            : r * 240 / (length - 2)
+                        )
+                    );
                     if (r == length - 1)
                         continue;
                     int a = o + r * sides + j,
@@ -160,11 +169,7 @@ namespace BigTangle
         void Fray(bool on, Bounds box)
         {
             frayed = on;
-            mesh.SetSubMesh(
-                0,
-                new SubMeshDescriptor(0, on ? all : tubes) { vertexCount = Corners(Strands), bounds = box },
-                Quick
-            );
+            mesh.SetSubMesh(0, new SubMeshDescriptor(0, on ? all : tubes) { vertexCount = Corners(Strands), bounds = box }, Quick);
             mesh.bounds = box;
         }
 

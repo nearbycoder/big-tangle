@@ -264,7 +264,17 @@ namespace BigTangle
         /// <summary>A bite of the shears into a strap: short bits of it jump off to both sides and fall, lint hangs in the light. gave: it was the last one and the strap parted.</summary>
         public static void Snip(Vector3 at, Vector3 dir, Strap s, bool gave)
         {
-            Sfx.Play(BiteName[gave || s.Damage > 0.8f ? 2 : s.Damage > 0.45f ? 1 : 0], at, gave ? 0.6f : 0.75f, 1, 0.025f);
+            Sfx.Play(
+                BiteName[
+                    gave || s.Damage > 0.8f ? 2
+                    : s.Damage > 0.45f ? 1
+                    : 0
+                ],
+                at,
+                gave ? 0.6f : 0.75f,
+                1,
+                0.025f
+            );
             Rumble.Bite(gave ? 1 : 0.35f + 0.3f * s.Damage);
             if (!me)
                 return;
@@ -304,7 +314,15 @@ namespace BigTangle
             {
                 var from = at + across * Random.Range(-wide, wide) + dir * (0.04f * k);
                 var v = (Cone(dir * 0.5f, 1) + along * Random.Range(-0.9f, 0.9f)) * (Random.Range(0.5f, 2.6f) * fast);
-                Emit(me.lint, from, Past(from, v), Vary(Color.Lerp(c, Cream, Random.Range(0.4f, 1f))), Random.Range(0.08f, 0.19f) * k * plump, Random.Range(0.6f, 1.7f), 300);
+                Emit(
+                    me.lint,
+                    from,
+                    Past(from, v),
+                    Vary(Color.Lerp(c, Cream, Random.Range(0.4f, 1f))),
+                    Random.Range(0.08f, 0.19f) * k * plump,
+                    Random.Range(0.6f, 1.7f),
+                    300
+                );
             }
             var pale = Color.Lerp(c, Cream, 0.72f);
             for (int i = 0, n = Few(gave ? 6 : 2); i < n; i++)
@@ -510,7 +528,13 @@ namespace BigTangle
                         v.Add(o + d * r);
                         n.Add(d);
                         // bright on the outside of the ply, dark in the groove, pale where it was cut
-                        var tone = (p == 0 ? 1 : 0.76f) * (j == 0 ? 1 : j == 2 ? 0.62f : 0.9f);
+                        var tone =
+                            (p == 0 ? 1 : 0.76f)
+                            * (
+                                j == 0 ? 1
+                                : j == 2 ? 0.62f
+                                : 0.9f
+                            );
                         tone = Mathf.Lerp(tone, 1, Mathf.Pow(end, 10) * 0.9f);
                         c.Add(new Color(tone, tone, tone));
                         if (i == rows - 1)

@@ -31,6 +31,9 @@ namespace BigTangle
 
         /// <summary>Where along it (-1..1) it is cut, or will be. The first snip decides; after that it stays.</summary>
         public float cutV;
+
+        /// <summary>Where across it (-1..1) the first bite came. The strands there go first.</summary>
+        public float cutU;
         public bool begun;
 
         /// <summary>The share of its strands that are through, 0..1.</summary>
@@ -309,6 +312,18 @@ namespace BigTangle
 
         /// <summary>How far along a strap a point lies, -1..1 (more outside of it).</summary>
         public static float Along(Strap s, float3 p) => atan2(dot(p, s.along), dot(p, s.at)) * BallShape.R / (s.len * 0.5f);
+
+        /// <summary>How far across a strap a point lies, -1..1 (more beside it).</summary>
+        public static float Beside(Strap s, float3 p) =>
+            asin(clamp(dot(normalizesafe(p), s.across), -1, 1)) * BallShape.R / s.HalfWidth(clamp(Along(s, p), -1, 1));
+
+        /// <summary>The middle of the strands that the next bite of this power takes, across the strap, -1..1: the blades go there. aim: where the player looks, for the first bite.</summary>
+        public static float NextU(Strap s, float power, float aim)
+        {
+            float from = s.Damage,
+                mid = from + 0.5f * min(1 - from, power / 3);
+            return lerp(-1, 1, s.flip ? 1 - mid : mid);
+        }
 
         /// <summary>How many kinds of twine there are, and the colour of a strap for effects.</summary>
         public const int Kinds = 6;

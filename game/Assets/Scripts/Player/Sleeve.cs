@@ -35,7 +35,7 @@ namespace BigTangle
             if (tool.GetComponentInChildren<Sleeve>(true))
                 return;
             foreach (var n in new[] { "hand_r", "hand_l" })
-                {
+            {
                 var h = Lib.Part(tool, n);
                 var f = h ? h.GetComponentInChildren<MeshFilter>(true) : null;
                 if (f)

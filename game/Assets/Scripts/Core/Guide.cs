@@ -10,7 +10,10 @@ namespace BigTangle
         public static Guide I { get; private set; }
 
         /// <summary>Where the marker points, or null.</summary>
-        public Vector3? Target => Strap == null ? spot : Hands.I.Target != null ? Hands.I.TargetAt : Hands.I.NextAt;
+        public Vector3? Target =>
+            Strap == null ? spot
+            : Hands.I.Target != null ? Hands.I.TargetAt
+            : Hands.I.NextAt;
 
         /// <summary>The next small step, such as "Buy a Bow Rake from Hank ($48)".</summary>
         public string Step { get; private set; } = "";

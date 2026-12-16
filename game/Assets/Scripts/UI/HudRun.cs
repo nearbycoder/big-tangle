@@ -57,10 +57,7 @@ namespace BigTangle
         public override void Dispose() => Bus.OnRun -= Run;
 
         /// <summary>Right of the crosshair; on touch screens left of it, because the thumb and the news are on the right.</summary>
-        static float Mid =>
-            HudFrame.W / 2
-            + (HudFrame.W < 1500 ? 204 : 286) * (HudFrame.Touch ? -1 : 1)
-            + (HudFrame.Touch && HudFrame.W < 1400 ? 22 : 0);
+        static float Mid => HudFrame.W / 2 + (HudFrame.W < 1500 ? 204 : 286) * (HudFrame.Touch ? -1 : 1) + (HudFrame.Touch && HudFrame.W < 1400 ? 22 : 0);
         float below;
         HudBanner banner;
 

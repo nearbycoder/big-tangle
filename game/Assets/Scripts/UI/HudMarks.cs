@@ -117,14 +117,15 @@ namespace BigTangle
 
         /// <summary>What there is to do there, in one word.</summary>
         static string Job(string art, Strap s) =>
-            s != null ? (s.cut ? "Pull" : "Snip")
-            : art switch
-            {
-                "barn" => "Sell",
-                "truck" => "Buy",
-                "museum" => "Show",
-                _ => "",
-            };
+            s != null
+                ? (s.cut ? "Pull" : "Snip")
+                : art switch
+                {
+                    "barn" => "Sell",
+                    "truck" => "Buy",
+                    "museum" => "Show",
+                    _ => "",
+                };
 
         /// <summary>The part of the screen where nothing else lives: signs stay inside it.</summary>
         public static Rect Free
@@ -251,11 +252,7 @@ namespace BigTangle
 
         /// <summary>On the screen, and not behind the furniture along its edges.</summary>
         static bool InView(Vector3 world) =>
-            HudFrame.Project(world, out var p)
-            && p.x > HudFrame.W * 0.14f
-            && p.x < HudFrame.W * 0.86f
-            && p.y > HudFrame.H * 0.08f
-            && p.y < HudFrame.H * 0.86f;
+            HudFrame.Project(world, out var p) && p.x > HudFrame.W * 0.14f && p.x < HudFrame.W * 0.86f && p.y > HudFrame.H * 0.08f && p.y < HudFrame.H * 0.86f;
 
         HudRun run;
         HudBanner banner;

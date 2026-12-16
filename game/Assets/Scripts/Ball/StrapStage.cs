@@ -221,8 +221,9 @@ namespace BigTangle
                 }
                 var want =
                     v.Flying || Game.HideHands ? StrapView.Mark.None
-                    : s == straps.Target ? s.cut ? StrapView.Mark.Pull
-                        : StrapView.Mark.Cut
+                    : s == straps.Target
+                        ? s.cut ? StrapView.Mark.Pull
+                            : StrapView.Mark.Cut
                     : s == straps.Next ? StrapView.Mark.Next
                     : StrapView.Mark.None;
                 v.Update(dt, air, want, want == StrapView.Mark.Cut ? straps.TargetV : s.cutV);

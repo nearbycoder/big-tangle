@@ -74,7 +74,10 @@ namespace BigTangle
             Slop = 0.45f; // a strap that is the target already may be a little farther away
 
         /// <summary>How much farther than others the strap of the last frame may be. What the shears could reach the hand can pull, and its loose ends hang towards the player.</summary>
-        float Grace(Strap s, Strap last) => s != last && s != Target ? 0 : s.cut ? 1.2f : Slop;
+        float Grace(Strap s, Strap last) =>
+            s != last && s != Target ? 0
+            : s.cut ? 1.2f
+            : Slop;
 
         // ---- the target -------------------------------------------------------------------------------------------------------------------
         /// <summary>Picks the target anew. dt below 0: the hands are busy, nothing is picked.</summary>
@@ -196,7 +199,8 @@ namespace BigTangle
         }
 
         /// <summary>How far across a strap a point lies, -1..1.</summary>
-        static float Side(Strap s, float3 p, float v) => asin(clamp(dot(normalize(p), s.across), -1, 1)) * BallShape.R / max(0.1f, s.HalfWidth(clamp(v, -1, 1)));
+        static float Side(Strap s, float3 p, float v) =>
+            asin(clamp(dot(normalize(p), s.across), -1, 1)) * BallShape.R / max(0.1f, s.HalfWidth(clamp(v, -1, 1)));
 
         /// <summary>What is really under the crosshair: the straps as high as they lie, and the wool where it covers them.</summary>
         void See(float3 eye, float3 look, bool outside)
@@ -372,8 +376,26 @@ namespace BigTangle
             {
                 for (int k = 0; k < 4; k++)
                 {
-                    float tv = clamp(v + (k == 0 ? dv : k == 1 ? -dv : 0), -0.85f, 0.85f),
-                        tu = clamp(u + (k == 2 ? du : k == 3 ? -du : 0), -0.8f, 0.8f),
+                    float tv = clamp(
+                            v
+                                + (
+                                    k == 0 ? dv
+                                    : k == 1 ? -dv
+                                    : 0
+                                ),
+                            -0.85f,
+                            0.85f
+                        ),
+                        tu = clamp(
+                            u
+                                + (
+                                    k == 2 ? du
+                                    : k == 3 ? -du
+                                    : 0
+                                ),
+                            -0.8f,
+                            0.8f
+                        ),
                         a = Away(s.Point(tu, tv), eye, look);
                     if (a >= best)
                         continue;
@@ -396,7 +418,9 @@ namespace BigTangle
             for (int k = 0; k < 3; k++)
             {
                 float v = v0 + (i + 1) / 2 * (i % 2 == 0 ? 0.2f : -0.2f),
-                    u = k == 0 ? u0 : k == 1 ? clamp(-u0, -0.5f, 0.5f) : 0;
+                    u = k == 0 ? u0
+                    : k == 1 ? clamp(-u0, -0.5f, 0.5f)
+                    : 0;
                 if (abs(v) > 0.86f)
                     continue;
                 var p = s.Point(u, v);

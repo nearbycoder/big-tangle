@@ -431,10 +431,9 @@ namespace BigTangle
         void Fray(int k, int h, float3 end, float3 way, float3 up, float radius, float along, float phase, float side, bool cut)
         {
             int o = (s.n * 2 * rings + (k * 2 + h) * 3 * Tuft) * sides;
-            float open =
-                    pull >= 0 ? 1
-                    : cut ? smoothstep(0, 0.22f, cutFor[k] + 0.02f)
-                    : 0,
+            float open = pull >= 0 ? 1
+                : cut ? smoothstep(0, 0.22f, cutFor[k] + 0.02f)
+                : 0,
                 len = lerp(0.055f, 0.105f, Lay.Odd(s.id, k, 11 + h)) * (0.4f + 0.6f * open);
             var out2 = cross(way, up);
             for (int p = 0; p < 3; p++)

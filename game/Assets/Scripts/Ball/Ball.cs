@@ -333,16 +333,26 @@ namespace BigTangle
         {
             if (!s.on || s.cut)
                 return false;
+            s.hurt = 1;
+            Tension.Add(0.15f, Strain(at, 0.012f));
+            return Wear(s, power, at, flip);
+        }
+
+        /// <summary>Takes strength off a strap. The first time decides where along it the cut is and which strands go first: those next to the place in the world. True when it gives way.</summary>
+        public bool Wear(Strap s, float power, Vector3 at, bool flip = false)
+        {
+            if (!s.on || s.cut)
+                return false;
             if (!s.begun)
             {
+                float3 p = at - Centre;
                 s.begun = true;
-                s.cutV = clamp(Straps.Along(s, at - Centre), -Straps.MaxCut, Straps.MaxCut);
+                s.cutV = clamp(Straps.Along(s, p), -Straps.MaxCut, Straps.MaxCut);
+                s.cutU = clamp(Straps.Beside(s, p), -1, 1);
                 s.flip = flip;
             }
             s.hp -= power;
-            s.hurt = 1;
             straps.Touch(s);
-            Tension.Add(0.15f, Strain(at, 0.012f));
             if (s.hp > 0.01f)
                 return false;
             Cut(s);

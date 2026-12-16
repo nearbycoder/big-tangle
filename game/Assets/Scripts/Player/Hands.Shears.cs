@@ -123,14 +123,12 @@ namespace BigTangle
             lastT = swing >= 0 ? t : 1;
 
             bool more = whole && Controls.Cut && want == now.name;
-            float goal =
-                    more ? 0.68f
-                    : whole ? 0.30f
-                    : 0,
-                open =
-                    more ? Mathf.Lerp(grip.ready, grip.wide, 0.7f)
-                    : whole ? grip.ready
-                    : grip.calm;
+            float goal = more ? 0.68f
+                : whole ? 0.30f
+                : 0,
+                open = more ? Mathf.Lerp(grip.ready, grip.wide, 0.7f)
+                : whole ? grip.ready
+                : grip.calm;
             float there = bitten != null ? 1 : 0.5f;
             if (swing >= 0 && t < 0.5f)
             {

@@ -483,6 +483,9 @@ namespace BigTangle
             }
         }
 
+        /// <summary>Where a pulled strap ends up: in front of the belly, never at the eyes.</summary>
+        Vector3 Fist => P.Eye + P.Look * 0.3f - P.Up * 0.45f;
+
         void Pull(Strap s)
         {
             pullWait = 0.15f;
@@ -496,7 +499,7 @@ namespace BigTangle
             int extra = Mathf.RoundToInt((RunMul - 1) * 5 + (Tension.Yield - 1) * 4);
             var at = (Vector3)(s.at * 9) + Ball.Centre;
             pulledAt = at;
-            Ball.I.Pull(s, P.Eye - P.Up * 0.4f, extra);
+            Ball.I.Pull(s, Fist, extra);
             Sfx.Play("zip", at, 0.7f, 1 + Mathf.Min(RunSteps, 20) * 0.015f);
             Sfx.Play("pluck_" + note.ToString("00"), null, 0.8f, 1, 0);
             if (RunSteps is 10 or 20 or 30 or 40)
@@ -518,17 +521,12 @@ namespace BigTangle
                     if (k.cut)
                         mate ??= k;
                     else
-                    {
-                        k.hp -= 1.1f;
-                        Ball.I.straps.Touch(k);
-                        if (k.hp <= 0.01f)
-                            Ball.I.Cut(k);
-                    }
+                        Ball.I.Wear(k, 1.1f, at);
                 }
             if (E.Tier("gloves") >= 2 && mate != null)
             {
                 S.stats.straps++;
-                Ball.I.Pull(mate, P.Eye, extra, 0.5f);
+                Ball.I.Pull(mate, Fist + P.Cam.transform.right * 0.22f, extra, 0.5f);
                 Bus.Did(Deed.Pull);
             }
         }
