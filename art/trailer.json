@@ -1,0 +1,32 @@
+{
+  "about": "The trailer, cut by tools/trailer.py. Clips come from the film_ scenes of the test pilot (Pilot.Trailer.cs), music and sounds from the game. Times are seconds.",
+  "sounds": 1.0,
+  "clips": [
+    { "clip": "dawn", "from": 0.2, "for": 3.91, "in": 0.6, "text": "Big Tangle. Population 212.", "style": "hand", "text_at": 0.9 },
+    { "clip": "orbit", "from": 2.0, "for": 3.91, "text": "They've been winding since 1911." },
+    { "clip": "snip", "from": 0.1, "for": 3.15, "text": "You're here to unwind it.", "text_at": 0.5, "gain": 0.9, "tail": 0.05 },
+
+    { "clip": "run", "from": 0.35, "for": 4.0, "text": "Pull it", "gain": 0.6 },
+    { "clip": "dig", "from": 0.2, "for": 4.0, "text": "Dig it", "gain": 0.55 },
+    { "clip": "sell", "from": 0.7, "for": 3.0, "text": "Sell it", "gain": 1.1 },
+    { "clip": "shop", "from": 1.2, "for": 1.0, "gain": 0.6 },
+    { "clip": "cat_1", "from": 0.3, "for": 2.0, "text": "Hire cats", "gain": 1.2 },
+    { "clip": "dillo_1", "from": 0.0, "for": 2.0, "text": "Hire armadillos", "gain": 1.0 },
+    { "clip": "boots", "from": 3.3, "for": 4.0, "text": "Walk on it", "gain": 0.8 },
+    { "clip": "blast", "from": 2.15, "for": 4.0, "text": "Take it personally", "text_at": 1.6, "gain": 1.2, "tail": 0.3 },
+
+    { "clip": "snap", "from": 0.9, "for": 5.6, "text": "It pulls back", "text_at": 1.6, "gain": 1.25, "tail": 0.5 },
+
+    { "clip": "night", "from": 2.6, "for": 4.4, "in": 0.5, "gain": 0.5, "text": "And at night, it hums.", "style": "hand", "text_at": 0.8 },
+    { "clip": "deep", "from": 0.6, "for": 5.6, "out": 0.5, "gain": 0.7, "text": "Something is in there.", "style": "hand", "text_at": 2.6, "text_end": 0.5 },
+
+    { "clip": "title", "from": 3.2, "for": 3.8, "in": 0.3, "out": 0.5, "text": "Play it free in your browser", "gain": 0.5, "text_end": 0.3 }
+  ],
+  "music": [
+    { "piece": "mus_title", "from": 0, "at": 0, "for": 11.2, "in": 0.05, "out": 0.35, "gain": 0.75 },
+    { "piece": "mus_day_2", "from": 0, "at": 10.97, "for": 24.0, "out": 0.15, "gain": 1.15 },
+    { "piece": "mus_core", "from": 0, "at": 40.2, "for": 10.8, "in": 1.2, "out": 1.0, "gain": 0.9 },
+    { "piece": "mus_title", "from": 0, "at": 50.6, "for": 4.0, "in": 0.05, "out": 1.4, "gain": 1.1 }
+  ],
+  "extra": []
+}
