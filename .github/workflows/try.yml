@@ -23,17 +23,9 @@ jobs:
           sleep 20; screencapture -x shots/start.png; osascript -e 'tell application "System Events" to key down "w"' -e 'delay 3' -e 'tell application "System Events" to key up "w"' || true; sleep 2; screencapture -x shots/walk.png
           pgrep -fl "Big Tangle"; grep -iE 'renderer|exception|error|crash' shots/mac.log | head -20 || true
       - { uses: actions/upload-artifact@v5, if: always(), with: { name: mac, path: shots } }
-  android: # ARM code on an Intel emulator: Android 11 translates too little of it, newer ones may do better
+  android: # ARM code on an Intel emulator. Before Android 16 its translator doesn't know SEVL, which Unity uses, and only Lavapipe draws with Vulkan
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { api: 34, gpu: swiftshader }
-          - { api: 34, gpu: lavapipe }
-          - { api: 36, gpu: lavapipe }
-          - { api: 33, gpu: swangle }
     steps:
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
@@ -46,11 +38,12 @@ jobs:
           tap() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null; b=$(adb shell cat /sdcard/ui.xml | grep -ioE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '   '); echo "$1: $b"; set -- $b; [ $# = 4 ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 3; }
           sleep 20; adb shell cat /sdcard/ui.xml 2> /dev/null; tap 'Got it'; adb exec-out screencap -p > shots/warning.png; tap Continue
           for s in 1 2 3 4; do sleep 30; adb exec-out screencap -p > shots/boot$s.png; done
-          adb shell input tap $((${size#*x} * 14 / 100)) $((${size%x*} * 68 / 100)); sleep 40; adb exec-out screencap -p > shots/start.png
+          adb shell input tap $((${size#*x} * 14 / 100)) $((${size%x*} * 68 / 100)); sleep 50; adb exec-out screencap -p > shots/start.png
+          x=$((${size#*x} * 13 / 100)); y=${size%x*}; for i in 1 2 3 4; do adb shell input swipe $x $((y * 69 / 100)) $x $((y * 50 / 100)) 6000; done; adb exec-out screencap -p > shots/walk.png
           adb shell pidof com.nearbycoder.bigtangle && echo "still running"
           adb logcat -d > shots/android.log; grep -E 'FATAL|SIGSEGV|Exception|Unity   :.*(Renderer|Error)|E Unity' shots/android.log | head -30
           exit 0
           S
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: "${{ matrix.api }}", target: google_apis, arch: x86_64, profile: pixel_5, cores: 4, ram-size: 6144M, disable-animations: true, emulator-options: "-no-window -gpu ${{ matrix.gpu }} -feature Vulkan,GLESDynamicVersion -no-snapshot -noaudio -no-boot-anim", script: bash try.sh }
-      - { uses: actions/upload-artifact@v5, if: always(), with: { name: "android-${{ matrix.api }}-${{ matrix.gpu }}", path: shots } }
+        with: { api-level: 36, target: google_apis, arch: x86_64, profile: pixel_5, cores: 4, ram-size: 6144M, disable-animations: true, emulator-options: "-no-window -gpu lavapipe -feature Vulkan,GLESDynamicVersion -no-snapshot -noaudio -no-boot-anim", script: bash try.sh }
+      - { uses: actions/upload-artifact@v5, if: always(), with: { name: android, path: shots } }

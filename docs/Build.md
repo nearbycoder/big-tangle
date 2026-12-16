@@ -21,6 +21,8 @@ tools/site.sh                                      # website with the game under
 
 ## Testing
 
+No Mac or Android phone at hand: `gh workflow run try.yml -f tag=v1.0.0` starts both apps of a release on GitHub's machines and keeps pictures of them.
+
 `tools/play.sh <scenario>` starts the game without a window, lets the test pilot play and saves pictures in `build/shots`. `tools/play.sh play` is a whole playthrough and prints a diary: when each chore was done, what was bought, what was in the bank.
 
 | Variable | |
