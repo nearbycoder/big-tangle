@@ -26,7 +26,7 @@ art/  audio/           Blender and Python sources of every model and sound
 * Effects: `Fx.Dust, Strands, Sparks, Glow, Puff, Confetti, Sparkle, Boom`.
 * Panels: subclass `Page`, build the elements in the constructor, refresh them in `Open`. `Ui.Open(Panel.Shop)`, `Ui.Close()`. Style with USS classes. Everything must work with mouse, touch and gamepad (focusable buttons).
 * Text: `Content.cs` holds the words and numbers. Dry, warm, short. No exclamation marks unless somebody is shouting.
-* Style: compact C#, a doc comment on every class and every public member that is not obvious, no regions, no TODOs, no dead code.
+* Style: formatted with CSharpier (`game/.csharpierrc.json`), a doc comment on every class and every public member that is not obvious, no regions, no TODOs, no dead code.
 
 ## Testing without a window
 `tools/unity.sh BigTangle.EditorTools.Setup.Run` compiles, rebuilds the library and the scene. `tools/play.sh look,holes` enters play mode, lets the pilot run scenarios and writes pictures to `build/shots`. Scenarios live in `Core/Pilot.*.cs` (a partial class): register with `All["name"] = p => p.Method()` and use `Fresh()`, `Film(from, at)`, `Shot("name")`, `Hour(18)`, `Wait(seconds)`, `Check(ok, "what")`, `Controls.Bot` to press buttons.
