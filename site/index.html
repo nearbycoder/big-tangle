@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Big Tangle: unwind the World's Largest Ball of Twine</title>
+  <meta name="description" content="A first-person game about pulling apart a roadside attraction, one strand at a time, until you find out what it was wound around. Play free in your browser, or download it for Windows, Mac, Linux and Android.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#3f6fb8">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Big Tangle">
+  <meta property="og:description" content="Population 212. Home of the World's Largest Ball of Twine. Today you start pulling it apart.">
+  <meta property="og:image" content="https://nearbycoder.github.io/big-tangle/pictures/share.jpg">
+  <meta property="og:url" content="https://nearbycoder.github.io/big-tangle/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="pictures/favicon.png">
+  <link rel="apple-touch-icon" href="pictures/touch.png">
+  <link rel="preload" href="fonts/bungee.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="look.css">
+</head>
+<body>
+<a class="skip" href="#job">Skip to the game</a>
+<canvas id="strand" aria-hidden="true"></canvas>
+
+<header class="hero" id="top">
+  <div class="view">
+    <video autoplay muted loop playsinline preload="metadata" poster="pictures/hero.webp" aria-hidden="true" tabindex="-1">
+      <source src="clips/hero.mp4" type="video/mp4">
+    </video>
+  </div>
+  <div class="sign">
+    <h1 class="unseen">Big Tangle. World’s largest ball of twine.</h1>
+    <svg viewBox="-8 -8 796 432" aria-hidden="true">
+      <path class="ink" d="M18 250C-6 330 20 402 130 406H560C640 404 690 372 712 330L760 346 776 206 690 300C660 350 620 362 560 362H140C74 362 46 330 50 250Z"/>
+      <path class="swoosh" d="M18 250C-6 330 20 402 130 406H560C640 404 690 372 712 330L760 346 776 206 690 300C660 350 620 362 560 362H140C74 362 46 330 50 250Z"/>
+      <g transform="rotate(-.8 350 160)">
+        <rect class="ink" width="700" height="318" rx="34"/><rect class="teal" x="6" y="6" width="688" height="306" rx="29"/><rect class="tomato" x="30" y="30" width="640" height="258" rx="12"/>
+        <g class="bulbs"></g>
+        <g class="letters"><text class="shade" x="66" y="132" font-size="100">BIG</text><text class="mustard" x="61" y="126" font-size="100">BIG</text>
+          <text class="shade" y="264" font-size="138"><tspan x="62">TANG</tspan><tspan x="553">E</tspan></text><text class="cream" y="257" font-size="138"><tspan x="56">TANG</tspan><tspan x="547">E</tspan></text>
+          <g class="loose"><text class="shade" x="468" y="264" font-size="138">L</text><text class="cream" x="462" y="257" font-size="138">L</text></g></g>
+        <g class="script" transform="rotate(-5 480 90)"><text x="494" y="84">World’s largest</text><text x="494" y="133">ball of twine</text></g>
+      </g>
+      <g class="plate"><path class="wire" d="M492 306v32M652 306v36"/><rect class="ink" x="444" y="332" width="256" height="58" rx="12"/><rect class="cream" x="450" y="338" width="244" height="46" rx="7"/><text x="572" y="369">POPULATION 212</text></g>
+    </svg>
+  </div>
+  <div class="go">
+    <a class="button red large" href="play/">Play in your browser</a>
+    <a class="button teal" href="#take">Download</a>
+    <p class="note">Free. No sign-up. About ninety minutes to the middle.</p>
+  </div>
+  <b class="s" data-m="twine" style="left:73%;bottom:15%"></b><b class="s" style="left:67%;bottom:4%"></b>
+</header>
+
+<main>
+<section class="help">
+  <b class="s" style="left:74%;top:8%"></b><b class="s" style="left:88%;top:52%"></b>
+  <div class="card">
+    <p class="kicker">Card in the diner window</p>
+    <h2>Help wanted</h2>
+    <p class="lead">Must be able to pull.</p>
+    <p>In 1911 a seamstress called Orla Loomis started winding a ball of twine in a field outside town. She never said why. Everybody added to it: wool, Christmas lights, garden hose, cassette tape, steel cable. It is eighteen metres across now.</p>
+    <p>The highway moved. The tourists stopped. The bank wants the land. So Orla’s granddaughter Dot is hiring, and the job is simple. Start at the outside and work your way in.</p>
+    <p class="hum">It hums, by the way. It has always hummed.</p>
+  </div>
+</section>
+
+<section class="screen" id="film">
+  <b class="s" style="left:8%;top:6%"></b><b class="s" style="left:4%;top:60%"></b>
+  <h2>Now showing</h2>
+  <div class="drivein">
+    <video id="trailer" controls playsinline preload="none" poster="pictures/trailer.webp">
+      <source src="clips/trailer.mp4" type="video/mp4">
+      <a href="clips/trailer.mp4">Watch the trailer</a>
+    </video>
+  </div>
+</section>
+
+<section class="job" id="job">
+  <h2>The whole job</h2>
+  <ol class="steps">
+    <li><b class="s out" data-m="wool" style="top:6%"></b><b class="s out" style="top:92%"></b>
+      <video muted loop playsinline preload="none" data-play poster="pictures/snip.webp" src="clips/snip.mp4"></video>
+      <div><h3>Snip</h3><p>Cut a strap of twine until it goes slack.</p></div></li>
+    <li><b class="s in" style="top:8%"></b><b class="s in" style="top:92%"></b>
+      <video muted loop playsinline preload="none" data-play poster="pictures/pull.webp" src="clips/pull.mp4"></video>
+      <div><h3>Pull</h3><p>It unzips off the ball along its whole length. Pull the next one quickly and you have a <em>run</em>, like a run in a stocking. Every step plays a higher note and pays more.</p></div></li>
+    <li><b class="s out" style="top:8%"></b><b class="s out" style="top:92%"></b>
+      <video muted loop playsinline preload="none" data-play poster="pictures/dig.webp" src="clips/dig.mp4"></video>
+      <div><h3>Dig</h3><p>Under the straps it is solid yarn, and it keeps the shape of every hole you make. Dig a pit. Dig a tunnel. Dig right through and wave.</p></div></li>
+    <li><b class="s in" data-m="lights" style="top:8%"></b><b class="s in" style="top:100%"></b>
+      <video muted loop playsinline preload="none" data-play poster="pictures/sell.webp" src="clips/sell.mp4"></video>
+      <div><h3>Sell</h3><p>Fill your basket and tip it into the knitting machine at the Yarn Barn. Spend the money on a bigger rake.</p></div></li>
+  </ol>
+</section>
+
+<section class="inside" id="inside">
+  <b class="s" style="left:60%;top:5%"></b><b class="s" data-m="hose" style="left:97%;top:30%"></b><b class="s" style="left:97%;top:88%"></b>
+  <div class="text">
+    <h2>What’s in it</h2>
+    <p>Over a century of other people’s string. Touch a layer.</p>
+    <div class="layer" aria-live="polite"><h3></h3><p class="what"></p><dl><dt>You need</dt><dd class="tool"></dd><dt>How deep</dt><dd class="deep"></dd></dl></div>
+  </div>
+  <div class="cut">
+    <img src="pictures/cut.webp" width="1400" height="1400" alt="The ball cut in half: twine on the outside, then bands of coloured wool, green garden hose, grey steel cable, a black knot, and something pale and glowing in the middle." loading="lazy">
+    <svg viewBox="-100 -100 200 200" role="group" aria-label="Layers of the ball"></svg>
+  </div>
+</section>
+
+<section class="tight">
+  <b class="s" data-m="braid" style="left:3%;top:14%"></b><b class="s" style="left:3%;top:75%"></b>
+  <div class="strip"><img src="pictures/snapback.webp" width="1600" height="900" alt="The ball snaps back: loose yarn whirls around it in a storm." loading="lazy"></div>
+  <div class="card dark">
+    <h2>It pulls back</h2>
+    <p>Everything you take off makes the rest tighter. The hum climbs. The strands start to shiver. At a hundred percent it <em>snaps back</em>: loose yarn goes up like a twister, your tunnels wind shut, and you get thrown out.</p>
+    <p>Crank some slack into it at the Slack Shack. Hold your tunnel open with a giant safety pin. Or stay close, on purpose, because a snapback also throws buttons, and buttons are money.</p>
+  </div>
+</section>
+
+<section class="staff" id="staff">
+  <b class="s" data-m="tape" style="left:96%;top:5%"></b><b class="s" style="left:97%;top:92%"></b><b class="s" style="left:56%;top:99%"></b>
+  <h2>Your staff</h2>
+  <p class="lead">Cats unravel. It’s the only thing they’ve ever wanted to do. Armadillos roll the loose yarn back to the barn. Together they’ll run the place while you’re down a hole.</p>
+  <ul class="people"></ul>
+</section>
+
+<section class="hank" id="hank">
+  <b class="s" data-m="cable" style="left:5%;top:12%"></b><b class="s" style="left:2%;top:90%"></b>
+  <div class="who">
+    <img src="pictures/hank.webp" width="700" height="900" alt="Hank, who sells tools off the back of his truck" loading="lazy">
+    <div><h2>Hank’s Tailgate</h2><p class="lead">You touch it, you haggle for it.</p><p>Rakes, shears, rockets and one very good pair of boots, sold off the back of a truck. Hit the sweet spot when you haggle and he’ll take twenty off.</p></div>
+  </div>
+  <ul class="goods" tabindex="0" aria-label="Things Hank sells"></ul>
+</section>
+
+<section class="boots">
+  <b class="s" style="left:97.5%;top:22%"></b><b class="s" style="left:97.5%;top:60%"></b>
+  <div class="strip"><video muted loop playsinline preload="none" data-play poster="pictures/boots.webp" src="clips/boots.mp4" aria-label="Walking up the side of the ball until the town hangs overhead"></video></div>
+  <div class="card"><h2>Walk on it</h2><p>Loops on the ball, hooks on your feet. With Velcro Boots, down is wherever the ball is. Go up the side, stand on top, hang underneath, stroll down your own tunnel.</p></div>
+</section>
+
+<section class="town" id="town">
+  <b class="s" style="left:6%;top:8%"></b><b class="s" data-m="knot" style="left:3%;top:97%"></b>
+  <h2>The town wears what you sell</h2>
+  <p class="lead">Every basket goes through the knitting machine. Cacti get sweaters. The water tower gets a tea cosy.</p>
+  <div class="slider">
+    <img src="pictures/bare.webp" width="1600" height="900" alt="Main street on your first day" loading="lazy">
+    <img class="over" src="pictures/cozy.webp" width="1600" height="900" alt="The same street weeks later, knitted from top to bottom" loading="lazy">
+    <input type="range" min="0" max="100" value="46" aria-label="Compare your first day with a few weeks later">
+    <span class="tag l">Day 1</span><span class="tag r">Later</span>
+  </div>
+  <ul class="more">
+    <li><h3>Lost things</h3><p>Twenty-four of them wound up inside, from a left roller skate to a canoe. <q>Nearest water is ninety miles. He was confident.</q></p></li>
+    <li><h3>Breakfast</h3><p>Every morning you pick one of three plates at the diner, and it makes you permanently better at something. Chili at seven is an option.</p></li>
+    <li><h3>Visitors</h3><p>A tour bus pays tourist prices. A county inspector pays for calm. A golden tumbleweed pays if you can catch it.</p></li>
+    <li><h3>After dark</h3><p>The neon comes on and the moths come down for your yarn. They never used to come this low. They want something.</p></li>
+  </ul>
+</section>
+
+<section class="card-section" id="card">
+  <b class="s" style="left:94%;top:20%"></b><b class="s" data-m="silk" style="left:96%;top:80%"></b>
+  <button class="postcard" aria-pressed="false" aria-label="An old postcard. Turn it over">
+    <span class="front"><span class="letters" aria-hidden="true"><small>Greetings from</small><b>TANGLE</b></span></span>
+    <span class="back"><span class="ink">December 1911<br><br>Dear Ida,<br>Pearl is eating. Pearl is eating EVERYTHING. I have wrapped her in the last of the twine because the stove is not enough. She hums when she is warm.<br><span class="name">Orla</span></span><span class="address"><i></i>Miss Ida Loomis<br>Rural Route 2<br>Back East</span></span>
+  </button>
+  <p>You’ll find twelve of these. Turn it over.</p>
+</section>
+
+<section class="take" id="take">
+  <b class="s" style="left:3.5%;top:12%"></b><b class="s" style="left:3%;top:96%"></b>
+  <h2>Take it home</h2>
+  <div class="play">
+    <div><h3>Nothing to install</h3><p>The whole game runs in the browser, on computers, phones and tablets. It saves as you go. On a phone, use Share, then Add to Home Screen, and it opens full screen.</p></div>
+    <a class="button red large" href="play/">Play now</a>
+  </div>
+  <ul class="platforms">
+    <li data-os="windows"><h3>Windows</h3><p>64-bit. Unzip it, then run <code>BigTangle.exe</code>. Windows may say it doesn’t know us: More info, then Run anyway.</p><a class="button teal" href="https://github.com/nearbycoder/big-tangle/releases/latest/download/BigTangle-Windows.zip">Download .zip</a></li>
+    <li data-os="mac"><h3>Mac</h3><p>Apple silicon. It isn’t notarised, so the first time, open it, then allow it under System Settings, Privacy &amp; Security.</p><a class="button teal" href="https://github.com/nearbycoder/big-tangle/releases/latest/download/BigTangle-macOS.zip">Download .zip</a></li>
+    <li data-os="linux"><h3>Linux</h3><p>64-bit, Vulkan or OpenGL. Unpack it and run <code>BigTangle.x86_64</code>.</p><a class="button teal" href="https://github.com/nearbycoder/big-tangle/releases/latest/download/BigTangle-Linux.tar.gz">Download .tar.gz</a></li>
+    <li data-os="android"><h3>Android</h3><p>Android 8 or later. Allow your browser to install apps when it asks.</p><a class="button teal" href="https://github.com/nearbycoder/big-tangle/releases/latest/download/BigTangle-Android.apk">Download .apk</a></li>
+    <li data-os="ios"><h3>iPhone and iPad</h3><p>Play in Safari and add it to your Home Screen. Developers can sign and install the app from the Xcode project.</p><a class="button teal" href="https://github.com/nearbycoder/big-tangle/releases/latest">See the release</a></li>
+  </ul>
+  <details class="keys">
+    <summary>Controls</summary>
+    <div class="scroll"><table>
+      <thead><tr><th></th><th>Keyboard and mouse</th><th>Gamepad</th></tr></thead>
+      <tbody id="keys"></tbody>
+    </table></div>
+    <p>On a touch screen: walk with your left thumb, look with your right, and everything else has a button.</p>
+  </details>
+</section>
+</main>
+
+<footer>
+  <b class="s" style="left:16%;top:9%"></b><b class="s" style="left:40%;top:23%"></b><b class="s end" style="left:50%;top:21%"></b>
+  <div class="glow" aria-hidden="true"></div>
+  <p class="hush">You hear that?<br>It’s not the ball humming.</p>
+  <a class="button red large" href="play/">Find out</a>
+  <nav aria-label="More"><a href="https://github.com/nearbycoder/big-tangle">Source code</a><a href="https://github.com/nearbycoder/big-tangle/releases/latest">All downloads</a><a href="#top">Back to the top</a></nav>
+  <small>Made with Unity 7. The code and the art are free to use under the MIT licence.</small>
+</footer>
+<script src="strand.js"></script>
+<script src="page.js"></script>
+</body>
+</html>
