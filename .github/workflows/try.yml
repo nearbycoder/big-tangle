@@ -23,9 +23,10 @@ jobs:
           sleep 20; screencapture -x shots/start.png; osascript -e 'tell application "System Events" to key down "w"' -e 'delay 3' -e 'tell application "System Events" to key up "w"' || true; sleep 2; screencapture -x shots/walk.png
           pgrep -fl "Big Tangle"; grep -iE 'renderer|exception|error|crash' shots/mac.log | head -20 || true
       - { uses: actions/upload-artifact@v5, if: always(), with: { name: mac, path: shots } }
-  android:
+  android: # ARM code on an Intel emulator: Android 11 translates too little of it, newer ones may do better
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { api: [34, 36] } }
     steps:
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
@@ -41,5 +42,5 @@ jobs:
           exit 0
           S
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 30, target: google_apis, arch: x86_64, profile: pixel_5, cores: 4, ram-size: 6144M, disable-animations: true, emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim, script: bash try.sh }
-      - { uses: actions/upload-artifact@v5, if: always(), with: { name: android, path: shots } }
+        with: { api-level: "${{ matrix.api }}", target: google_apis, arch: x86_64, profile: pixel_5, cores: 4, ram-size: 6144M, disable-animations: true, emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim, script: bash try.sh }
+      - { uses: actions/upload-artifact@v5, if: always(), with: { name: "android-${{ matrix.api }}", path: shots } }
