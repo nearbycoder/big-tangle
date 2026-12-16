@@ -46,7 +46,9 @@ namespace BigTangle
         Vector3 carry,
             wall;
         float shakeSeed,
-            climbStep;
+            climbStep,
+            carried,
+            cover;
 
         /// <summary>Velcro Boots hold on to walls: push into one and up you go.</summary>
         public bool Climbing { get; private set; }
@@ -226,8 +228,10 @@ namespace BigTangle
             wasGrounded = Grounded;
             Grounded = false;
             var total = Velocity * dt + carry;
+            carried = carry != Vector3.zero ? 0.5f : carried - dt;
             if (carry.y >= -0.2f && carry != Vector3.zero)
                 Grounded = true;
+            total = KeepOff(total, dt);
             carry = Vector3.zero;
             int n = Mathf.Clamp(Mathf.CeilToInt(total.magnitude / 0.12f), 1, 10);
             for (int i = 0; i < n; i++)
@@ -254,6 +258,76 @@ namespace BigTangle
             if (Grounded && vUp < 0)
                 Velocity = Vector3.ProjectOnPlane(Velocity, Up) - Up * 0.5f;
         }
+
+        /// <summary>Nobody sees a strap with the nose in it: so far the eye stays from the twine, at least.</summary>
+        public const float Off = 1.15f;
+
+        /// <summary>
+        /// Walking up to the ball on the ground ends a step away from it, softly, and whoever stands closer is eased back. Only its untouched outside counts,
+        /// so every hole can be entered, and it lets somebody closer who looks at the ground to pick things up.
+        /// </summary>
+        Vector3 KeepOff(Vector3 step, float dt)
+        {
+            var r = Eye - Ball.Centre;
+            float flat = new Vector2(r.x, r.z).magnitude,
+                gap = r.magnitude - 8.95f;
+            if (BootsOn || carried > 0 || Feet.y > 0.7f || gap is < 0 or > 2.5f || flat < 1)
+            {
+                cover = 0;
+                return step;
+            }
+            var inward = new Vector3(-r.x, 0, -r.z) / flat;
+            float into = Vector3.Dot(step, inward);
+            cover = Mathf.MoveTowards(cover, Covered(r, into > 0 ? Vector3.ProjectOnPlane(step, Vector3.up).normalized : inward), dt * 4);
+            if (cover <= 0)
+                return step;
+            float keep = Off * Mathf.SmoothStep(0, 1, cover),
+                most = (gap - keep) * r.magnitude / flat * (1 - Mathf.Exp(-9 * dt));
+            if (gap < keep)
+            {
+                var h = Hands.I; // and never out of reach of what the hands are at
+                bool far = h && h.Target != null && (h.TargetAt - Eye).sqrMagnitude > 6;
+                most = wasGrounded && !far ? Mathf.Max(most, -1.5f * dt) : 0;
+            }
+            if (into <= most)
+                return step;
+            if (into > 0)
+                Velocity -= inward * ((into - Mathf.Max(0, most)) / dt);
+            return step + inward * (most - into);
+        }
+
+        /// <summary>How much twine is in the way, 0..1: where the crosshair is, and at the height of the eyes where the feet are going.</summary>
+        static float Covered(Vector3 eye, Vector3 dir)
+        {
+            var h = Hands.I;
+            if (!h)
+                return 0;
+            var down = -I.Look.y;
+            if (down > 0.1f && (!h.HasSeen || h.Seen.dist * down > I.Eye.y - 0.1f))
+                return 0.5f; // the crosshair is on the ground
+            if (h.HasSeen && h.Seen.strap == null && (h.Seen.point - Ball.Centre).magnitude < Hole)
+                return 0;
+            float b = Vector3.Dot(eye, dir),
+                disc = b * b - eye.sqrMagnitude + 8.85f * 8.85f;
+            if (b > 0 || disc < 0) // along the ball, not towards it
+            {
+                dir = new Vector3(-eye.x, 0, -eye.z).normalized;
+                b = Vector3.Dot(eye, dir);
+                disc = b * b - eye.sqrMagnitude + 8.85f * 8.85f;
+                if (disc < 0)
+                    return 0;
+            }
+            var p = eye - dir * (b + Mathf.Sqrt(disc));
+            var side = Vector3.Cross(Vector3.up, p).normalized * 0.3f;
+            var up = Vector3.Cross(p, side).normalized * 0.3f;
+            float n = On(p) * 2 + On(p + side) + On(p - side) + On(p + up) + On(p - up);
+            return Mathf.InverseLerp(1.5f, 4.5f, n);
+        }
+
+        /// <summary>Yarn that lies deeper than this was dug out by somebody.</summary>
+        const float Hole = 8.3f;
+
+        static int On(Vector3 p) => Ball.I.straps.At(p) != null || Ball.I.field.At(p.normalized * Hole) > 0 ? 1 : 0;
 
         void Push(Vector3 by, Vector3 n)
         {

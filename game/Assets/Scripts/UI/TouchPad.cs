@@ -440,8 +440,8 @@ namespace BigTangle
                 return "hand";
             if (h.Special != "auto")
                 return h.Special;
-            if (h.HasAim && h.Aim.dist < Hands.Reach && h.Aim.strap == null)
-                return h.Aim.mat switch
+            if (h.Whole == null && h.HasSeen && h.Seen.dist < Hands.Reach && h.Seen.strap == null)
+                return h.Seen.mat switch
                 {
                     Mat.Cable when E.Tier("grinder") > 0 => "grinder",
                     Mat.Silk => "hand",
@@ -483,8 +483,8 @@ namespace BigTangle
             var drop = h.Carrying ? "Drop" : "Pull";
             if (pull.word.text != drop)
                 pull.word.text = drop;
-            snip.glow = live && h.AimStrap is { cut: false } && h.Aim.dist < Hands.Reach ? 1 : 0;
-            pull.glow = live && h.AimStrap is { cut: true } && h.Aim.dist < E.PullReach ? 1 : 0;
+            Glow(snip, live && h.Special == "auto" && h.Target is { cut: false });
+            Glow(pull, live && h.Target is { cut: true });
             use.glow = use.want ? 1 : 0;
             list.glow = 0;
             foreach (var k in knobs)
@@ -545,6 +545,17 @@ namespace BigTangle
         Vector2 drawn,
             drawnAt;
 
+        /// <summary>The button that does something now is lit like a bulb on a marquee.</summary>
+        static void Glow(Knob k, bool on)
+        {
+            if (on == k.glow > 0)
+                return;
+            k.glow = on ? 1 : 0;
+            if (on)
+                k.squash.v += 5;
+            k.box.MarkDirtyRepaint();
+        }
+
         static void Paint(Knob k, Color c)
         {
             if (k.paint == c)
@@ -594,6 +605,8 @@ namespace BigTangle
             var p = new Pen(g.painter2D, Vector2.zero);
             if (!k.down)
                 new Pen(g.painter2D, new Vector2(4, 8)).Disc(r, r, r, Shadow);
+            if (k.glow > 0 && k.word.text is "Snip" or "Pull")
+                p.Disc(r, r, r + 17, Fade(Bulb, 0.28f)).Ring(r, r, r + 8, Ink, 13).Ring(r, r, r + 8, Bulb, 7);
             p.Disc(r, r, r, Ink).Disc(r, r, r - 5, k.down ? Shade(k.paint, -0.16f) : k.paint);
             var q = p.Turned(r, r, -58);
             q.Arc(r, r, r - 12, 0.13f, Fade(White, 0.45f), 4);

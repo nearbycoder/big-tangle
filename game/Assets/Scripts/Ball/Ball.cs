@@ -59,12 +59,10 @@ namespace BigTangle
         sealed class Pulled
         {
             public Strap s;
-            public Mesh mesh;
-            public GameObject go;
             public float t,
-                time,
-                dir;
-            public Vector3 to;
+                time;
+            public Vector3 to,
+                from;
             public int balls;
             public bool used;
         }
@@ -141,6 +139,7 @@ namespace BigTangle
             if (field == null)
                 return;
             field.Dispose();
+            straps?.Dispose();
             verts.Dispose();
             tris.Dispose();
             cell.Dispose();
@@ -243,33 +242,36 @@ namespace BigTangle
                 hit.dist = t;
                 hit.mat = field.MatAt(p - (float3)hit.normal * 0.08f);
             }
-            const float shell = 8.86f;
-            float b = dot(o, d),
-                c = lengthsq(o) - shell * shell,
-                disc = b * b - c;
-            if (disc > 0)
+            for (int k = 0; k < 2; k++)
             {
-                var q = sqrt(disc);
-                for (int k = 0; k < 2; k++)
+                // first a guess, then exactly where the ray meets the twine that lies there
+                float shell = 8.92f,
+                    s = 0;
+                Strap strap = null;
+                for (int again = 0; again < 3; again++)
                 {
-                    var s = k == 0 ? -b - q : -b + q;
-                    if (s < 0.01f || s > tHit)
-                        continue;
-                    var at = o + d * s;
-                    var strap = straps.At(at);
-                    if (strap == null)
-                        continue;
-                    var n = normalize(at) * (k == 0 ? 1 : -1);
-                    hit = new BallHit
-                    {
-                        point = (Vector3)at + Centre,
-                        normal = n,
-                        mat = Mat.Twine,
-                        strap = strap,
-                        dist = s,
-                    };
-                    return true;
+                    float b = dot(o, d),
+                        disc = b * b - lengthsq(o) + shell * shell;
+                    if (disc <= 0)
+                        break;
+                    s = k == 0 ? -b - sqrt(disc) : -b + sqrt(disc);
+                    if (straps.At(o + d * s, out var height) is not { } there)
+                        break;
+                    strap = there;
+                    shell = height;
                 }
+                if (strap == null || s < 0.01f || s > tHit)
+                    continue;
+                var at = o + d * s;
+                hit = new BallHit
+                {
+                    point = (Vector3)at + Centre,
+                    normal = normalize(at) * (k == 0 ? 1 : -1),
+                    mat = Mat.Twine,
+                    strap = strap,
+                    dist = s,
+                };
+                return true;
             }
             return any;
         }
@@ -280,16 +282,16 @@ namespace BigTangle
             float3 p = world - Centre;
             var r = length(p);
             outward = Vector3.up;
-            if (r > 10.4f)
+            if (r > 9.5f)
                 return -2;
             var v = field.At(p);
             outward = field.Out(p);
-            if (r is > 8.1f and < 9.6f)
+            if (r > 8.1f)
             {
                 var s = straps.At(p);
                 if (s != null && !s.cut)
                 {
-                    var k = 0.24f - abs(r - 8.70f);
+                    var k = r > 8.70f ? 8.94f - r : r - 8.46f;
                     if (k > v)
                     {
                         v = k;
@@ -326,11 +328,17 @@ namespace BigTangle
         }
 
         // ---- working ---------------------------------------------------------------------------------------------------------------
-        /// <summary>One bite of the shears. True when the strap gives way.</summary>
-        public bool Snip(Strap s, float power, Vector3 at)
+        /// <summary>One bite of the shears. flip: they come from the side of the last strand. True when the strap gives way.</summary>
+        public bool Snip(Strap s, float power, Vector3 at, bool flip = false)
         {
             if (!s.on || s.cut)
                 return false;
+            if (!s.begun)
+            {
+                s.begun = true;
+                s.cutV = clamp(Straps.Along(s, at - Centre), -Straps.MaxCut, Straps.MaxCut);
+                s.flip = flip;
+            }
             s.hp -= power;
             s.hurt = 1;
             straps.Touch(s);
@@ -357,8 +365,7 @@ namespace BigTangle
         {
             if (!s.on)
                 return;
-            s.on = false;
-            straps.Touch(s);
+            straps.Pull(s, to - Centre, time);
             Pulled f = null;
             foreach (var k in flying)
                 if (!k.used)
@@ -367,27 +374,17 @@ namespace BigTangle
                     break;
                 }
             if (f == null)
-            {
-                var m = Straps.Loose(out _);
-                var g = new GameObject("Pulled strap");
-                g.transform.SetParent(transform, false);
-                g.AddComponent<MeshFilter>().sharedMesh = m;
-                g.AddComponent<MeshRenderer>().sharedMaterial = twine;
-                f = new Pulled { mesh = m, go = g };
-                flying.Add(f);
-            }
+                flying.Add(f = new Pulled());
             f.used = true;
             f.s = s;
             f.t = 0;
             f.time = time;
             f.to = to - Centre;
+            f.from = s.Point(0, s.cutV, 0.3f);
             f.balls = 5 + extra;
-            f.dir = dot(s.along, (float3)(Vector3)f.to - s.at * R) > 0 ? -1 : 1;
-            f.go.SetActive(true);
-            Straps.Peel(f.mesh, s, 0, f.to, f.dir);
             var at = (Vector3)(s.at * 8.8f) + Centre;
             Tension.Add((0.35f + Tight(5)) * noise, Strain(at, 0.02f * noise));
-            Fx.Dust(at, (Vector3)s.at, new Color(0.81f, 0.64f, 0.41f), 10);
+            Fx.Lint(s, 16);
             Changed?.Invoke(at, 2.5f);
         }
 
@@ -397,22 +394,24 @@ namespace BigTangle
                 return;
             f.t += dt / f.time;
             if (f.t < 1)
-            {
-                Straps.Peel(f.mesh, f.s, f.t, f.to, f.dir);
                 return;
-            }
             f.used = false;
-            f.go.SetActive(false);
+            // the bundle bursts in front of the hands
+            var back = f.from - f.to;
+            var far = back.magnitude;
+            back = far < 0.01f ? (Vector3)f.s.at : back / far;
+            var at = f.to + back * min(Gather, far * 0.5f);
             for (int i = 0; i < f.balls; i++)
             {
-                float v = f.balls == 1 ? 0 : i / (f.balls - 1f) * 1.7f - 0.85f;
-                float3 p = f.s.Point(0, v, 0.75f);
-                p += ((float3)f.to - p) * 0.26f;
-                var go = (normalize((float3)f.to - p) * 2.6f + normalize(p) * 1.8f + (float3)UnityEngine.Random.insideUnitSphere * 1.3f);
-                Loose.I.Spawn(Mat.Twine, (Vector3)p + Centre, go);
+                var off = UnityEngine.Random.insideUnitSphere;
+                Loose.I.Spawn(Mat.Twine, at + off * 0.28f + Centre, off * 1.9f - back * 1.1f + Vector3.up * 1.3f);
             }
-            Sfx.Play("jump", (Vector3)f.s.Point(0, 0, 1) + Centre, 0.35f, 1.3f);
+            Fx.Lint(at + Centre, Straps.ColorOf(f.s), 10);
+            Sfx.Play("jump", at + Centre, 0.35f, 1.3f);
         }
+
+        /// <summary>The twine runs together that far in front of the hands.</summary>
+        public const float Gather = 0.6f;
 
         /// <summary>Digs. radius is the bite of the tool, power its strength against the hardness of what it meets, tool the hardest material it can handle (see MatDef.tool).</summary>
         public DigResult Dig(Vector3 world, float radius, float power, int tool, Vector3 towards, float noise = 1, float yield = 1)
@@ -493,8 +492,7 @@ namespace BigTangle
                 {
                     if (s.cut && UnityEngine.Random.value < share)
                     {
-                        s.cut = false;
-                        s.hp = 3;
+                        s.Mend();
                         straps.Touch(s);
                     }
                     continue;
@@ -508,8 +506,7 @@ namespace BigTangle
                 if (held)
                     continue;
                 s.on = true;
-                s.cut = false;
-                s.hp = 3;
+                s.Mend();
                 s.grow = -UnityEngine.Random.value * 2.5f;
                 straps.Touch(s);
                 n++;

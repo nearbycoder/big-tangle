@@ -5,7 +5,7 @@
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
 float4 _BT_SkyTop, _BT_SkyMid, _BT_SkyLow, _BT_SunDir, _BT_SunColor, _BT_AmbSky, _BT_AmbSide, _BT_AmbGround, _BT_Haze; // rgb linear. _BT_Haze.a = density
-float _BT_Night, _BT_Tension, _BT_Stars, _BT_Hover, _BT_Snow;
+float _BT_Night, _BT_Tension, _BT_Stars, _BT_Snow;
 #define BT_LIGHT 0.36   // URP divides by pi, this look does not
 
 // ---- noise ----------------------------------------------------------------------------------------------------------------
@@ -59,12 +59,13 @@ float3 Lit(Look l, float3 world)
 #endif
     float nl = dot(n, sun.direction), d = saturate((nl + l.wrap) / (1 + l.wrap)), shade = lerp(1, sun.shadowAttenuation, saturate(1 - l.wrap * 0.25)); float3 sunc = sun.color * BT_LIGHT;
     float3 diffuse = sunc * (d * shade) + Ambient(n) * l.ao; float power = exp2(2 + l.gloss * 8); float3 h = normalize(sun.direction + v); float3 spec = sunc * (pow(saturate(dot(n, h)), power) * l.gloss * (0.35 + l.gloss) * shade * step(0, nl));
-    uint count = GetAdditionalLightsCount();
+    uint count = GetAdditionalLightsCount(); float3 lamps = 0;
     for (uint i = 0u; i < count; i++)
     {
         Light a = GetAdditionalLight(i, world); float k = a.distanceAttenuation; if (k < 0.0004) continue; float3 c = a.color * (k * BT_LIGHT); float al = dot(n, a.direction);
-        diffuse += c * (saturate((al + l.wrap) / (1 + l.wrap)) * lerp(0.35, 1, l.ao)); spec += c * (pow(saturate(dot(n, normalize(a.direction + v))), power) * l.gloss * (0.35 + l.gloss) * step(0, al));
+        lamps += c * (saturate((al + l.wrap) / (1 + l.wrap)) * lerp(0.35, 1, l.ao)); spec += c * (pow(saturate(dot(n, normalize(a.direction + v))), power) * l.gloss * (0.35 + l.gloss) * step(0, al));
     }
+    float most = dot(lamps, float3(0.3, 0.5, 0.2)) / 1.8; diffuse += lamps * rsqrt(1 + most * most); // right under a lamp nothing burns out
     float3 r = reflect(-v, n); float f = pow(1 - nv, 4); float3 mirror = SkyColor(r) * l.ao * lerp(0.15, 1, l.ao) + Ambient(r) * 0.12;
     float3 c = l.albedo * diffuse * (1 - l.metal * 0.72) + spec * lerp(1, l.albedo * 2.2, l.metal);
     c += mirror * l.albedo * l.metal * (0.55 + 0.5 * f); c += mirror * l.gloss * l.gloss * (1 - l.metal) * (0.05 + 0.55 * f) * l.ao;

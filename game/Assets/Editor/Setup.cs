@@ -260,9 +260,15 @@ namespace BigTangle.EditorTools
         {
             var lib = Asset("Assets/Resources/Lib.asset", ScriptableObject.CreateInstance<Lib>);
             lib.prop = Mat("Prop", "Prop");
-            lib.view = Mat("View", "Prop", m => m.SetFloat("_Squeeze", 0.72f));
+            lib.view = Mat("View", "Prop", m =>
+            {
+                m.SetFloat("_Squeeze", 0.86f);
+                m.renderQueue = 2510; // after everything solid and the chalk on the twine, before dust and glow
+            });
             lib.yarn = Mat("Yarn", "Yarn");
             lib.twine = Mat("Twine", "Twine");
+            lib.strand = Mat("Strand", "Strand");
+            lib.chalk = Mat("Chalk", "Chalk");
             lib.loose = Mat("Loose", "Loose", m => m.enableInstancing = true);
             lib.fluff = Mat("Fluff", "Fluff");
             lib.puff = Mat("Puff", "Puff");

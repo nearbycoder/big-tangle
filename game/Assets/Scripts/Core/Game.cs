@@ -48,7 +48,7 @@ namespace BigTangle
         bool duskDone,
             eveningDone;
         readonly Dictionary<string, float> barkAt = new();
-        static readonly HashSet<string> Once = new() { "start", "twine", "hose", "cable", "knotseen", "hum", "silk", "pearl", "slackopen", "worsted", "tower" };
+        static readonly HashSet<string> Once = new() { "start", "walkup", "twine", "cutready", "firstoff", "hose", "cable", "knotseen", "hum", "silk", "pearl", "slackopen", "worsted", "tower" };
 
         // ---- waking up ------------------------------------------------------------------------------------------------------------
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -222,12 +222,10 @@ namespace BigTangle
         IEnumerator Hello()
         {
             Bus.DayStart();
-            yield return new WaitForSeconds(1.2f);
+            yield return new WaitForSeconds(0.5f);
             Bus.Banner("Big Tangle", "Population 212");
-            yield return new WaitForSeconds(1.6f);
+            yield return new WaitForSeconds(0.9f);
             Bark("start");
-            yield return new WaitForSeconds(7f);
-            Bark("twine");
         }
 
         // ---- the clock --------------------------------------------------------------------------------------------------------------

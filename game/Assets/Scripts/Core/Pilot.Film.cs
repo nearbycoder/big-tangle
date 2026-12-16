@@ -105,7 +105,9 @@ namespace BigTangle
 
         Texture2D Grab(bool ui)
         {
-            if (!still)
+            if (still && (still.width != Width || still.height != Height))
+                Destroy(still); // another scenario changed the size of the screen
+            if (!still || still.width != Width || still.height != Height)
                 still = new Texture2D(Width, Height, TextureFormat.RGBA32, false);
             RenderTexture.active = view;
             if (ui)

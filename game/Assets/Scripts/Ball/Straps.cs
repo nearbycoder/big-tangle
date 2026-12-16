@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using Unity.Collections;
 using Unity.Mathematics;
+using Unity.Profiling;
 using UnityEngine;
-using UnityEngine.Rendering;
 using static Unity.Mathematics.math;
 
 namespace BigTangle
@@ -27,53 +26,78 @@ namespace BigTangle
             cut;
         public float cutAt;
 
+        /// <summary>The kind of twine it is made of, 0..Straps.Kinds-1. Straps that lie across each other are of different kinds.</summary>
+        public int kind;
+
+        /// <summary>Where along it (-1..1) it is cut, or will be. The first snip decides; after that it stays.</summary>
+        public float cutV;
+        public bool begun;
+
+        /// <summary>The share of its strands that are through, 0..1.</summary>
+        public float Damage => cut ? 1 : saturate(1 - hp / 3);
+
+        /// <summary>As good as new: whole, and nobody has begun to cut it.</summary>
+        public void Mend()
+        {
+            cut = false;
+            hp = 3;
+            begun = false;
+            cutV = frac(id * 0.6180340f) * 0.5f - 0.25f;
+        }
+
         public float HalfWidth(float v) => wid * 0.5f * (1 - 0.55f * v * v * v * v);
 
-        /// <summary>u across -1..1, v along -1..1. rise lifts the whole ribbon.</summary>
+        /// <summary>The top of the twine. u across -1..1, v along -1..1; rise lifts it.</summary>
         public float3 Point(float u, float v, float rise = 0)
         {
-            float a = v * len * 0.5f / BallShape.R,
-                b = u * HalfWidth(v) / BallShape.R;
-            var q = at * cos(a) + along * sin(a);
-            q = q * cos(b) + across * sin(b);
-            float end = smoothstep(0.72f, 1f, abs(v)),
-                side = smoothstep(0.62f, 1f, abs(u)),
-                r = lift + 0.085f * (1 - u * u) - max(end * 0.36f, side * 0.24f);
-            return q * (r + rise);
+            var l = Lay;
+            return l.Dir(u, v) * (l.Top(u, v) + rise);
         }
+
+        /// <summary>The shears come from the side where the last strand lies, not the first.</summary>
+        public bool flip;
+
+        /// <summary>Drawn as real strands at the moment, not as a ribbon.</summary>
+        public bool shown;
+        internal bool stale,
+            dim;
+
+        /// <summary>The same as plain numbers, for the jobs.</summary>
+        public Lay Lay =>
+            new()
+            {
+                at = at,
+                along = along,
+                across = across,
+                len = len,
+                wid = wid,
+                lift = lift,
+                cutV = cutV,
+                grow = grow,
+                damage = Damage,
+                turns = Twines.Turns(kind),
+                id = id,
+                n = Twines.Strands(kind),
+                kind = kind,
+                on = on,
+                cut = cut,
+                flip = flip,
+                shown = shown,
+            };
     }
 
-    /// <summary>The outside of the ball: a few hundred overlapping ribbons of twine, drawn as eight meshes.</summary>
+    /// <summary>The outside of the ball: a few hundred overlapping ribbons of twine, drawn as ribbons from afar and as real strands close to the player.</summary>
     public sealed class Straps
     {
         public const int Count = 400,
-            Rows = 15,
-            Cols = 6,
-            PerStrap = Rows * Cols,
             Sectors = 8;
-
-        struct Vert
-        {
-            public float3 pos,
-                normal;
-            public Color32 state;
-            public float2 uv;
-            public float2 info;
-        }
-
-        static readonly VertexAttributeDescriptor[] Layout =
-        {
-            new(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
-            new(VertexAttribute.Normal, VertexAttributeFormat.Float32, 3),
-            new(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4),
-            new(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2),
-            new(VertexAttribute.TexCoord1, VertexAttributeFormat.Float32, 2),
-        };
         public readonly List<Strap> All = new();
-        readonly Mesh[] mesh = new Mesh[Sectors];
-        readonly List<Strap>[] bySector = new List<Strap>[Sectors];
-        readonly Vert[] buf = new Vert[PerStrap];
-        readonly HashSet<Strap> stale = new();
+        readonly List<int>[] touching = new List<int>[Count];
+        readonly List<Strap> stale = new(Count);
+        readonly Queue<Strap> dim = new(Count);
+        readonly Ribbons ribbons;
+        readonly StrapStage stage;
+
         public int Left
         {
             get
@@ -88,43 +112,21 @@ namespace BigTangle
 
         public Straps(int seed, Transform parent, Material mat)
         {
+            Twines.Tell();
             Arrange(seed);
-            for (int k = 0; k < Sectors; k++)
-            {
-                bySector[k] = new List<Strap>();
-                foreach (var s in All)
-                    if (s.sector == k)
-                    {
-                        s.first = bySector[k].Count * PerStrap;
-                        bySector[k].Add(s);
-                    }
-                int n = bySector[k].Count;
-                var m = mesh[k] = new Mesh { name = "Straps " + k };
-                m.MarkDynamic();
-                m.SetVertexBufferParams(n * PerStrap, Layout);
-                var idx = new List<int>();
-                for (int i = 0; i < n; i++)
-                for (int r = 0; r < Rows - 1; r++)
-                for (int c = 0; c < Cols - 1; c++)
-                {
-                    int a = i * PerStrap + r * Cols + c;
-                    idx.Add(a);
-                    idx.Add(a + Cols);
-                    idx.Add(a + 1);
-                    idx.Add(a + 1);
-                    idx.Add(a + Cols);
-                    idx.Add(a + Cols + 1);
-                }
-                m.SetIndices(idx, MeshTopology.Triangles, 0, false);
-                m.bounds = new Bounds(Vector3.zero, Vector3.one * 20);
-                var g = new GameObject("Straps " + k) { layer = parent.gameObject.layer };
-                g.transform.SetParent(parent, false);
-                g.AddComponent<MeshFilter>().sharedMesh = m;
-                g.AddComponent<MeshRenderer>().sharedMaterial = mat;
-            }
+            Touching();
+            Dye(seed);
+            ribbons = new Ribbons(All, touching, parent, mat);
+            stage = new StrapStage(this, ribbons, parent);
             foreach (var s in All)
-                stale.Add(s);
-            Flush();
+                Touch(s);
+            Flush(true);
+        }
+
+        public void Dispose()
+        {
+            stage.Dispose();
+            ribbons.Dispose();
         }
 
         /// <summary>Spreads the ribbons evenly. Each one pushes its neighbours away, more along its length than across it.</summary>
@@ -165,7 +167,7 @@ namespace BigTangle
                 s.wid = g.NextFloat(0.95f, 1.2f);
                 s.lift = g.NextFloat(8.72f, 8.94f);
                 s.tint = g.NextFloat();
-                s.hp = 3;
+                s.Mend();
                 Aim(s);
                 All.Add(s);
             }
@@ -208,28 +210,130 @@ namespace BigTangle
                 s.sector = (s.at.x > 0 ? 1 : 0) + (s.at.y > 0 ? 2 : 0) + (s.at.z > 0 ? 4 : 0);
         }
 
-        // ---- looking for straps ---------------------------------------------------------------------------------------------
-        static bool Over(Strap s, float3 q, float slack)
+        /// <summary>Which straps lie across each other.</summary>
+        void Touching()
         {
+            for (int i = 0; i < Count; i++)
+                touching[i] = new List<int>();
+            for (int i = 0; i < Count; i++)
+            for (int j = i + 1; j < Count; j++)
+                if (dot(All[i].at, All[j].at) > 0.89f && (Cross(All[i], All[j]) || Cross(All[j], All[i])))
+                {
+                    touching[i].Add(j);
+                    touching[j].Add(i);
+                }
+        }
+
+        static bool Cross(Strap a, Strap b)
+        {
+            for (int v = -5; v <= 5; v++)
+            for (int u = -1; u <= 1; u++)
+                if (Over(b, normalize(a.Point(u, v * 0.2f)), 0.12f))
+                    return true;
+            return false;
+        }
+
+        /// <summary>Gives every strap a kind of twine that none of its neighbours has (or hardly any), each kind as often as it should be.</summary>
+        void Dye(int seed)
+        {
+            var g = new Unity.Mathematics.Random((uint)seed * 7723u + 5u);
+            var order = new List<int>();
+            for (int i = 0; i < Count; i++)
+                order.Insert(g.NextInt(0, order.Count + 1), i);
+            var many = new int[Kinds];
+            foreach (var s in All)
+                s.kind = -1;
+            for (int round = 0; round < 4; round++)
+                foreach (var i in order)
+                {
+                    var s = All[i];
+                    if (s.kind >= 0)
+                        many[s.kind]--;
+                    int best = 0;
+                    float bs = -1e9f;
+                    for (int k = 0; k < Kinds; k++)
+                    {
+                        float score = (Twines.Share(k) * Count - many[k]) / (Twines.Share(k) * Count);
+                        foreach (var j in touching[i])
+                            if (All[j].kind == k)
+                                score -= 4 * dot(All[j].at, s.at);
+                            else if (k >= Natural && All[j].kind >= Natural)
+                                score -= 0.25f;
+                        if (score > bs)
+                        {
+                            bs = score;
+                            best = k;
+                        }
+                    }
+                    s.kind = best;
+                    many[best]++;
+                }
+        }
+
+        // ---- looking for straps ---------------------------------------------------------------------------------------------
+        static bool Over(Strap s, float3 q, float slack) => Over(s, q, slack, out _, out _);
+
+        static bool Over(Strap s, float3 q, float slack, out float u, out float v)
+        {
+            u = v = 0;
             var c = dot(q, s.at);
             if (c < 0.94f)
                 return false;
-            var a = atan2(dot(q, s.along), c) * BallShape.R / (s.len * 0.5f);
-            if (abs(a) > 0.98f + slack)
+            v = atan2(dot(q, s.along), c) * BallShape.R / (s.len * 0.5f);
+            if (abs(v) > 0.98f + slack)
                 return false;
-            return abs(asin(clamp(dot(q, s.across), -1, 1))) * BallShape.R < s.HalfWidth(a) * (1 + slack);
+            u = asin(clamp(dot(q, s.across), -1, 1)) * BallShape.R / s.HalfWidth(clamp(v, -1, 1));
+            return abs(u) < 1 + slack;
         }
 
-        /// <summary>The top strap over a point (relative to the centre), or null.</summary>
-        public Strap At(float3 p, float slack = 0)
+        /// <summary>The strap that can be seen over a point (relative to the centre), or null.</summary>
+        public Strap At(float3 p, float slack = 0) => At(p, out _, slack);
+
+        /// <summary>The same; height is how far from the centre its top is there.</summary>
+        public Strap At(float3 p, out float height, float slack = 0)
         {
             var q = normalizesafe(p, float3(0, 1, 0));
             Strap best = null;
+            height = 0;
             foreach (var s in All)
-                if (s.on && s.grow > 0.6f && (best == null || s.lift > best.lift) && Over(s, q, slack))
+                if (s.on && s.grow > 0.6f && Over(s, q, slack, out var u, out var v))
+                {
+                    var h = Lay.Top(s.lift, clamp(u, -1, 1), clamp(v, -1, 1));
+                    if (best != null && h <= height)
+                        continue;
                     best = s;
+                    height = h;
+                }
             return best;
         }
+
+        /// <summary>How far along a strap a point lies, -1..1 (more outside of it).</summary>
+        public static float Along(Strap s, float3 p) => atan2(dot(p, s.along), dot(p, s.at)) * BallShape.R / (s.len * 0.5f);
+
+        /// <summary>How many kinds of twine there are, and the colour of a strap for effects.</summary>
+        public const int Kinds = 6;
+        const int Natural = 4; // the kinds after these are the striped ones
+
+        public static Color ColorOf(Strap s) => Twines.Tone(s.kind);
+
+        // ---- the marks for the player -----------------------------------------------------------------------------------------------
+        /// <summary>What the hands would work on now and where along it the shears bite, and the strap to go for next. Any of them may be null.</summary>
+        public Strap Target { get; private set; }
+        public float TargetV { get; private set; }
+        public Strap Next { get; private set; }
+
+        public void Mark(Strap target, float v, Strap next)
+        {
+            Target = target;
+            TargetV =
+                target == null ? 0
+                : target.begun || target.cut ? target.cutV
+                : clamp(v, -MaxCut, MaxCut);
+            Next = next;
+        }
+
+        /// <summary>Nobody cuts a strap closer to its ends than this.</summary>
+        public const float MaxCut = 0.6f;
 
         public void Near(float3 p, float metres, List<Strap> into)
         {
@@ -241,117 +345,75 @@ namespace BigTangle
         }
 
         // ---- changing them -----------------------------------------------------------------------------------------------------
-        public void Touch(Strap s) => stale.Add(s);
+        /// <summary>Something about this strap is different now: it will be drawn anew.</summary>
+        public void Touch(Strap s)
+        {
+            if (s.stale)
+                return;
+            s.stale = true;
+            stale.Add(s);
+        }
+
+        static readonly ProfilerMarker Cost = new("Straps");
 
         public void Update(float dt)
         {
+            using var cost = Cost.Auto();
             foreach (var s in All)
             {
                 if (s.on && s.grow < 1)
                 {
                     s.grow = min(1, s.grow + dt / 1.6f);
-                    stale.Add(s);
+                    Touch(s);
                 }
                 if (s.hurt > 0)
                 {
                     s.hurt = max(0, s.hurt - dt * 5);
-                    stale.Add(s);
+                    Touch(s);
                 }
             }
-            Flush();
+            stage.Update(dt);
+            Flush(false);
         }
 
-        void Flush()
+        /// <summary>Takes a strap off the ball and hauls it to `to` (relative to the centre). Its strands arrive there after `time` seconds.</summary>
+        public void Pull(Strap s, float3 to, float time)
         {
-            foreach (var s in stale)
+            stage.Pull(s, to, time);
+            s.on = false;
+            Touch(s);
+        }
+
+        void Flush(bool all)
+        {
+            for (int i = 0; i < stale.Count; i++)
             {
-                Write(s, buf);
-                mesh[s.sector].SetVertexBufferData(buf, 0, s.first, PerStrap, 0, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
+                var s = stale[i];
+                var was = ribbons.lays[s.id];
+                ribbons.lays[s.id] = s.Lay;
+                if ((was.on != s.on || was.cut != s.cut) && !all)
+                    foreach (var k in touching[s.id])
+                        if (!All[k].dim)
+                        {
+                            All[k].dim = true;
+                            dim.Enqueue(All[k]); // it gets more light now, or less
+                        }
+            }
+            for (int i = 0; i < stale.Count; i++)
+            {
+                stale[i].stale = false;
+                ribbons.Write(stale[i]);
             }
             stale.Clear();
-        }
-
-        static void Write(Strap s, Vert[] b)
-        {
-            var state = new Color32((byte)(saturate(1 - s.hp / 3) * 255), (byte)(s.cut ? 255 : 0), (byte)(s.tint * 255), (byte)(saturate(s.hurt) * 255));
-            for (int r = 0; r < Rows; r++)
-            for (int c = 0; c < Cols; c++)
+            for (int budget = 6; budget > 0 && dim.Count > 0; budget--)
             {
-                float v = r / (Rows - 1f) * 2 - 1,
-                    u = c / (Cols - 1f) * 2 - 1;
-                if (!s.on || s.grow <= 0)
-                {
-                    b[r * Cols + c] = default;
-                    continue;
-                }
-                float gr = saturate(s.grow),
-                    gv = v * gr,
-                    rise = (1 - gr) * 0.5f;
-                var p = s.Point(u, gv, rise);
-                const float e = 0.03f;
-                var du = s.Point(u + e, gv) - s.Point(u - e, gv);
-                var dv = s.Point(u, gv + e) - s.Point(u, gv - e);
-                if (s.cut)
-                {
-                    var curl = smoothstep(0.45f, 1f, abs(v));
-                    p += normalize(p) * (curl * curl * 0.55f + 0.05f) - s.along * sign(v) * curl * 0.25f;
-                }
-                b[r * Cols + c] = new Vert
-                {
-                    pos = p,
-                    normal = normalize(cross(du, dv)) * (dot(cross(du, dv), p) < 0 ? -1 : 1),
-                    state = state,
-                    uv = float2(u * s.HalfWidth(v), v * s.len * 0.5f),
-                    info = float2(s.id, v),
-                };
+                var s = dim.Dequeue();
+                s.dim = false;
+                if (s.shown)
+                    stage.Relight(s);
+                else
+                    ribbons.Write(s);
             }
-        }
-
-        /// <summary>A free-flying copy for the pull animation.</summary>
-        public static Mesh Loose(out int[] tri)
-        {
-            var idx = new List<int>();
-            for (int r = 0; r < Rows - 1; r++)
-            for (int c = 0; c < Cols - 1; c++)
-            {
-                int a = r * Cols + c;
-                idx.AddRange(new[] { a, a + Cols, a + 1, a + 1, a + Cols, a + Cols + 1 });
-            }
-            tri = idx.ToArray();
-            var m = new Mesh { name = "Pulled strap" };
-            m.MarkDynamic();
-            m.SetVertexBufferParams(PerStrap, Layout);
-            m.SetIndices(tri, MeshTopology.Triangles, 0, false);
-            m.bounds = new Bounds(Vector3.zero, Vector3.one * 60);
-            return m;
-        }
-
-        /// <summary>t 0..1: the ribbon unzips from one end to the other and whips towards `to` (relative to the centre).</summary>
-        public static void Peel(Mesh m, Strap s, float t, float3 to, float dir)
-        {
-            var b = new Vert[PerStrap];
-            float front = lerp(-1.1f, 1.35f, t);
-            for (int r = 0; r < Rows; r++)
-            for (int c = 0; c < Cols; c++)
-            {
-                float v = r / (Rows - 1f) * 2 - 1,
-                    u = c / (Cols - 1f) * 2 - 1,
-                    k = saturate(front - v * dir),
-                    fly = k * k;
-                var p = s.Point(u, v);
-                var home = normalize(p);
-                p += home * (fly * 1.1f + sin(k * 9 + t * 14) * 0.12f * k) + (to - p) * fly * 0.34f * saturate(t * 1.2f);
-                p = lerp(p, lerp(p, s.Point(0, v) + (p - s.Point(u, v)), 0.45f), k); // the free part rolls up and narrows
-                b[r * Cols + c] = new Vert
-                {
-                    pos = p,
-                    normal = normalize(home + s.across * u * k + s.along * dir * sin(k * 6) * 0.6f * k),
-                    state = new Color32(255, 255, (byte)(s.tint * 255), (byte)(90 * (1 - t))),
-                    uv = float2(u * s.HalfWidth(v), v * s.len * 0.5f),
-                    info = float2(s.id, -2),
-                };
-            }
-            m.SetVertexBufferData(b, 0, 0, PerStrap, 0, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
         }
 
         public string Pack()
@@ -373,10 +435,9 @@ namespace BigTangle
             foreach (var s in All)
             {
                 s.on = true;
-                s.cut = false;
-                s.hp = 3;
+                s.Mend();
                 s.grow = 1;
-                stale.Add(s);
+                Touch(s);
             }
             if (!string.IsNullOrEmpty(t))
                 try
@@ -393,7 +454,7 @@ namespace BigTangle
                     }
                 }
                 catch (FormatException) { }
-            Flush();
+            Flush(true);
         }
     }
 }

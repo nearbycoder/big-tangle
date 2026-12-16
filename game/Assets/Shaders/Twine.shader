@@ -1,5 +1,5 @@
-// The straps on the outside. uv = metres across and along, uv2 = number of the strap and how far along it (-1..1, or -2 once it is coming off).
-// Colour: r damage, g cut, b tint, a just hurt.
+// The straps on the outside of the ball from some metres away: thin ribbons on which the rope of Rope.hlsl is worked out, strand by strand, as if they were round.
+// uv = strands across, metres along. uv1 = number + 512 * kind, where the cut is. Colour: damage, cut, which strand goes first, just hurt. Normal.w = light, tangent = along, radius.
 Shader "Big Tangle/Twine"
 {
     SubShader
@@ -7,7 +7,13 @@ Shader "Big Tangle/Twine"
         Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "TransparentCutout" "Queue" = "AlphaTest" }
         HLSLINCLUDE
         #pragma target 3.5
-        struct In { float3 pos : POSITION; float3 n : NORMAL; float4 state : COLOR; float2 uv : TEXCOORD0; float2 info : TEXCOORD1; };
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        struct In { float3 pos : POSITION; float4 n : NORMAL; float4 along : TANGENT; float4 state : COLOR; float2 uv : TEXCOORD0; float2 info : TEXCOORD1; };
+        float3 Waved(In v, float id, float tension)
+        {
+            float t = _Time.y, q = saturate(tension - 0.45), free = v.state.g * saturate(1 - abs(v.uv.y - v.info.y) / 0.9); float3 p = v.pos + v.n.xyz * (sin(t * 52 + id * 7 + v.uv.y * 5) * 0.026 * q * q + v.state.a * sin(t * 80 + v.uv.y * 6) * 0.03);
+            return p + v.n.xyz * (sin(t * 3.1 + id - free * 1.6) * 0.018 * free * free);
+        }
         ENDHLSL
         Pass
         {
@@ -18,26 +24,29 @@ Shader "Big Tangle/Twine"
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
-            #include "Town.hlsl"
-            struct Mid { float4 pos : SV_POSITION; float3 world : TEXCOORD0; float3 n : TEXCOORD1; float4 state : COLOR; float2 uv : TEXCOORD2; float2 info : TEXCOORD3; };
+            #include "Rope.hlsl"
+            struct Mid { float4 pos : SV_POSITION; float3 world : TEXCOORD0; float4 n : TEXCOORD1; float4 along : TEXCOORD2; float4 state : COLOR; float2 uv : TEXCOORD3; float cut : TEXCOORD4; nointerpolation float2 who : TEXCOORD5; };
             Mid Vert(In v)
             {
-                Mid o; float t = saturate(_BT_Tension - 0.45), id = v.info.x; float shake = sin(_Time.y * 52 + id * 7 + v.uv.y * 5) * 0.030 * t * t; shake += v.state.a * sin(_Time.y * 80 + v.uv.y * 6) * 0.05; shake += v.state.g * sin(_Time.y * 9 + id) * 0.028 * step(-1.5, v.info.y) * abs(v.info.y);
-                o.world = TransformObjectToWorld(v.pos + v.n * shake); o.pos = TransformWorldToHClip(o.world); o.n = v.n; o.state = v.state; o.uv = v.uv; o.info = v.info; return o;
+                Mid o; float kind = floor(v.info.x / 512 + 0.001), id = v.info.x - kind * 512; o.world = TransformObjectToWorld(Waved(v, id, _BT_Tension)); o.pos = TransformWorldToHClip(o.world);
+                o.n = v.n; o.along = v.along; o.state = v.state; o.uv = v.uv; o.cut = v.info.y; o.who = float2(id, kind); return o;
             }
-            half4 Frag(Mid i, bool front : SV_IsFrontFace) : SV_Target
+            half4 Frag(Mid i) : SV_Target
             {
-                const float s = 0.112; float id = round(i.info.x), v = i.info.y, px = max(length(fwidth(i.uv)) * 0.7, 1e-5); bool peel = v < -1.5; float u = i.uv.x / s + sin(i.uv.y * 2.3 + id) * 0.14 + 40.5, k = floor(u), d = frac(u) - 0.5, h = Hash2(float2(k, id)), seen = saturate(s / (px * 3.0) - 0.5);
-                if (!peel) { clip(0.90 + 0.11 * h - abs(v)); float nick = i.state.r * 0.30 * (0.4 + h); clip(h > i.state.r * 1.15 || i.state.r < 0.02 ? 1 : abs(i.uv.y + (h - 0.5) * 0.3) - nick); } // strands snap one by one
-                float ply = abs(frac(i.uv.y / 0.115 + d * 1.5 + h * 5) - 0.5) * 2, round = saturate(1 - d * d * 3.6); float3 n = normalize(i.n) * (front ? 1 : -1);
-                float3 tw = lerp(float3(0.812, 0.643, 0.408), float3(0.910, 0.784, 0.556), i.state.b); tw = lerp(tw, float3(0.66, 0.46, 0.26), step(0.80, h) * 0.8); tw = lerp(tw, float3(0.96, 0.88, 0.70), step(h, 0.12) * 0.7); float fibre = lerp(1, 0.74 + 0.5 * Noise2(float2(i.uv.y * 55 + d * 22, u * 5 + id)), saturate(0.03 / px - 0.3));
-                float hairs = saturate(0.0075 / px - 0.8), twist = i.uv.y / 0.115 + d * 1.5; fibre *= lerp(1, 0.62 + 0.76 * Noise2(float2(twist * 11 + id, d * 15 - i.uv.y * 9 + h * 40)), hairs); // the single hairs, once you are close
-                Look l = Plain(ToLinear(tw) * lerp(0.88, (0.50 + 0.62 * smoothstep(0.0, 0.5, ply)) * fibre, seen) * (0.86 + 0.26 * h), n); l.gloss = 0.05; l.fuzz = 0.55; l.wrap = 0.28;
-                // which way is across the strap? ask the derivatives
-                float3 px3 = ddx(i.world), py3 = ddy(i.world); float2 ux = ddx(i.uv), uy = ddy(i.uv); float det = ux.x * uy.y - uy.x * ux.y; float3 side = (px3 * uy.y - py3 * ux.y) * (det < 0 ? -1 : 1); side = dot(side, side) > 1e-12 ? normalize(side) : 0; l.normal = normalize(n + side * (d * 1.9 * seen));
-                float edge = saturate(1 - abs(i.uv.x) / 0.60); float shade = lerp(0.42, 1, smoothstep(0.0, 0.20, edge)) * lerp(1, 0.5, peel ? 0 : smoothstep(0.75, 1.0, abs(v))); l.ao = shade * lerp(0.45, 1, round); l.albedo *= lerp(0.45, 1, round) * lerp(0.7, 1, shade); if (!front) l.albedo *= 0.55;
-                float hover = step(abs(_BT_Hover - id), 0.5) * step(-1.5, v), pulse = 0.5 + 0.5 * sin(_Time.y * 5.5 + id * 0.7); float3 warm = float3(1.0, 0.72, 0.30);
-                l.emit = l.albedo * (hover * 0.32 + i.state.g * (0.22 + 0.34 * pulse)) + warm * (i.state.g * pulse * 0.035 + i.state.a * 0.10); float red = smoothstep(0.62, 1.15, _BT_Tension); l.emit += float3(1, 0.2, 0.06) * red * (1 - round) * (0.5 + 0.5 * sin(_Time.y * 11 + id)) * 0.35;
+                float id = i.who.x, kind = i.who.y; int q = (int)(kind + 0.5); float n = _BT_TwineC[q].x, free = i.state.g * saturate(1.25 - abs(i.uv.y - i.cut) / 0.9), r = max(i.along.w, 0.01), w = r / 0.585; r *= 1 - 0.22 * free; float3 to = _WorldSpaceCameraPos - i.world; float m = length(to);
+                float3 a = normalize(i.along.xyz), v = to / m, up = normalize(i.n.xyz - a * dot(a, i.n.xyz)), u = cross(up, a); bool under = dot(v, up) < 0; if (under) up = -up;
+                float va = dot(v, a); float3 face = v - a * va; float vf = max(length(face), 0.05); face = normalize(face + up * 1e-4); float cu = dot(face, u), cn = max(dot(face, up), 0.12), s = cu < 0 ? -1 : 1;
+                // the ray comes in from the side of the eye: which strand does it hit first?
+                float x0 = clamp(i.uv.x, 0.001, n - 0.001), k = floor(x0), du = (x0 - k - 0.5) * w, j = clamp(floor((r * 0.90 / cn + du * s) / w), 0, 4); float k2 = clamp(k + j * s, 0, n - 1); du -= (k2 - k) * w; k = k2;
+                // cut strands open up where the cut is
+                float through = floor(i.state.r * n + 0.5), nth = i.state.b > 0.5 ? n - 1 - k : k; if (i.state.g < 0.5 && nth < through) clip(abs(i.uv.y - i.cut) - 0.10 - 0.16 * Hash2(float2(k, id + step(i.cut, i.uv.y))));
+                if (i.state.g > 0.5) clip(abs(i.uv.y - i.cut) - 0.30 * Hash2(float2(k, id + step(i.cut, i.uv.y))));
+                float3 e1 = cross(a, face); float x = du * dot(u, e1) / r, slant = clamp(va / vf, -6, 6) * r, along = i.uv.y - du * cu / r * slant, px = max(length(fwidth(i.world)) * 0.6, 1e-5);
+                Rope o = Twist(x, a, face, e1, up, along, slant, r, RopePhase(id, k), _BT_TwineA[q].w); if (free > 0.2) clip(o.open + 0.02); float strands = saturate(r * 1.7 / px - 0.7), xx = clamp(x, -0.99, 0.99);
+                Look l = Twine(o, kind, id, k, r, a, normalize(lerp(up, normalize(xx * e1 + sqrt(1 - xx * xx) * face), strands)), px); float gap = saturate(-o.open * 9) * saturate(r * 1.1 / px - 0.9); l.ao *= 1 - 0.8 * gap; l.albedo *= 1 - 0.75 * gap;
+                float side = abs(i.uv.x / n * 2 - 1), low = lerp(0.80, Between(dot(x * e1 + o.z * face, up)), strands) * lerp(1, 0.6, smoothstep(0.86, 1, side) * (1 - i.state.g)), light = i.n.w;
+                l.ao *= low * light; l.albedo *= lerp(0.16, 1, low) * lerp(0.50, 1, light); if (under) { l.albedo *= 0.6; l.ao *= 0.6; }
+                float red = smoothstep(0.62, 1.15, _BT_Tension); l.emit += float3(1, 0.2, 0.06) * (red * (1 - low) * (0.5 + 0.5 * sin(_Time.y * 11 + id)) * 0.35);
                 return half4(Hazed(Lit(l, i.world), i.world), 1);
             }
             ENDHLSL
@@ -49,7 +58,7 @@ Shader "Big Tangle/Twine"
             #pragma vertex SVert
             #pragma fragment ShFrag
             #include "Shadow.hlsl"
-            ShMid SVert(In v) { ShMid o; o.pos = ShadowPos(TransformObjectToWorld(v.pos), v.n); return o; }
+            ShMid SVert(In v) { ShMid o; o.pos = ShadowPos(TransformObjectToWorld(v.pos + v.n.xyz * (v.along.w * 0.5)), v.n.xyz); return o; }
             ENDHLSL
         }
     }

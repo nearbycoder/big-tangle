@@ -25,36 +25,51 @@ namespace BigTangle
             Free,
         }
 
+        const float Half = 80;
         readonly VisualElement cross,
+            sign,
+            arrow,
+            thread,
             prompt,
             hints;
         readonly Label promptText;
         readonly KeyCap cap;
         Look look = Look.None;
-        float cut,
-            shownCut,
-            hold,
-            swings = -1,
-            reach,
+        float swings = -1,
             promptT,
             hintT,
-            prey;
+            since,
+            popped = 9,
+            signT,
+            busy, // above 0: the last press was only just now
+            proud; // above 0: a strap has just come off, not the moment to speak of missing tools
+        int bites,
+            allBites = 3,
+            pulled = -1;
+        Vector2 at;
+        Strap shownStrap;
         string shownPrompt = "",
             shownHint = "";
         Spring kick,
-            promptPop;
+            promptPop,
+            signPop;
         float turn;
-        bool prepared;
         readonly List<VisualElement> hintBits = new();
 
         public HudAim(VisualElement layer)
         {
             Root = Make(layer, "fill");
-            cross = Make(Root);
-            cross.style.position = Position.Absolute;
-            cross.style.width = cross.style.height = 96;
-            cross.generateVisualContent += Draw;
-            Moves(cross);
+            thread = Make(Root);
+            thread.style.position = Position.Absolute;
+            thread.style.height = 9;
+            thread.style.transformOrigin = new TransformOrigin(0, Length.Percent(50));
+            thread.generateVisualContent += DrawThread;
+            Show(thread, false);
+            sign = Square(DrawSign);
+            arrow = Square(DrawArrow);
+            cross = Square(Draw);
+            Show(sign, false);
+            Show(arrow, false);
             prompt = Make(Root, "row", "center");
             prompt.style.position = Position.Absolute;
             prompt.style.paddingLeft = 14;
@@ -78,34 +93,49 @@ namespace BigTangle
             hints.style.left = 0;
             hints.style.right = 0;
             Show(hints, false);
-            kick.x = promptPop.x = 1;
+            kick.x = promptPop.x = signPop.x = 1;
             Bus.OnDid += Did;
+        }
+
+        VisualElement Square(System.Action<MeshGenerationContext> draw)
+        {
+            var v = Make(Root);
+            v.style.position = Position.Absolute;
+            v.style.width = v.style.height = Half * 2;
+            v.generateVisualContent += draw;
+            Moves(v);
+            return v;
         }
 
         public override void Dispose() => Bus.OnDid -= Did;
 
         void Did(Deed d, string detail, float n)
         {
-            if (d is Deed.Cut or Deed.Rake or Deed.Tin or Deed.Moth)
-                kick.v += d == Deed.Cut ? 9 : 5;
+            if (d is Deed.Rake or Deed.Tin or Deed.Moth)
+                kick.v += 5;
             else if (d is Deed.Pull)
-                kick.v -= 8;
+                signPop.v -= 8;
         }
 
         public override void Fit()
         {
-            cross.style.left = HudFrame.W / 2 - 48;
-            cross.style.top = HudFrame.H / 2 - 48;
+            foreach (var v in new[] { cross, sign, arrow })
+            {
+                v.style.left = HudFrame.W / 2 - Half;
+                v.style.top = HudFrame.H / 2 - Half;
+            }
+            thread.style.left = HudFrame.W / 2;
+            thread.style.top = HudFrame.H / 2 - 4.5f;
             prompt.style.left = HudFrame.W / 2;
             prompt.style.top = HudFrame.H / 2 + 74;
             promptText.style.fontSize = HudFrame.Type(26);
-            hints.style.top = HudFrame.H / 2 + 78;
+            hints.style.top = HudFrame.H / 2 + 82;
             shownHint = null;
         }
 
         public override Rect? Covers =>
             shownPrompt != "" ? prompt.worldBound
-            : hintT > 0 && shownHint != "" ? new Rect(HudFrame.W / 2 - 150, HudFrame.H / 2 + 74, 300, 40)
+            : hintT > 0 && shownHint != "" ? new Rect(HudFrame.W / 2 - 150 + at.x, HudFrame.H / 2 + 78 + at.y, 300, 40)
             : null;
 
         /// <summary>The prompt can be tapped.</summary>
@@ -115,10 +145,10 @@ namespace BigTangle
         {
             var hands = Hands.I;
             var l = Look.None;
-            float damage = 0;
             if (Live)
             {
                 l = Look.Dot;
+                bool near = hands.HasSeen && hands.Seen.dist < Hands.Reach && hands.Seen.strap == null;
                 if (hands.Carrying)
                     l = Look.Free;
                 else if (hands.Special != "auto")
@@ -130,63 +160,148 @@ namespace BigTangle
                             : Look.Throw,
                         _ => Look.Throw,
                     };
-                else if (hands.AimStrap is { cut: true } && hands.Aim.dist < E.PullReach)
-                    l = Look.Pull;
-                else if (hands.HasAim && hands.Aim.dist < Hands.Reach)
-                {
-                    if (hands.Aim.strap != null)
-                    {
-                        if (!hands.Aim.strap.cut)
-                        {
-                            l = Look.Snip;
-                            damage = Mathf.Clamp01(1 - hands.Aim.strap.hp / 3);
-                        }
-                    }
-                    else
-                        l =
-                            hands.Hint.StartsWith("Needs") ? Look.Missing
-                            : hands.Aim.mat == Mat.Cable ? Look.Grind
-                            : hands.Aim.mat == Mat.Silk ? Look.Silk
-                            : Look.Rake;
-                }
-                if (l is Look.Dot or Look.Rake or Look.Snip && (prey -= dt) < 0)
-                {
-                    prey = 0.1f;
-                    target = Hittables.Aim(Player.I.Eye, Player.I.Look, Hands.Reach) != null;
-                }
-                if (target && l is Look.Dot or Look.Rake or Look.Snip)
+                else if (hands.AtPrey && !(hands.Target is { cut: true } && hands.TargetAway < 1))
                     l = Look.Hit;
+                else if (hands.Target != null && (!hands.Digging || hands.TargetAway < 10))
+                    l = hands.Target.cut ? Look.Pull : Look.Snip;
+                else if (near)
+                    l =
+                        !hands.Digging ? Look.Missing
+                        : hands.Seen.mat == Mat.Cable ? Look.Grind
+                        : hands.Seen.mat == Mat.Silk ? Look.Silk
+                        : Look.Rake;
             }
+            if (S.stats.straps != pulled)
+            {
+                proud = pulled >= 0 && S.stats.straps > pulled ? 1.6f : 0;
+                pulled = S.stats.straps;
+            }
+            proud -= dt;
+            if (proud > 0 && l == Look.Missing)
+                l = Look.Dot;
             if (S.stats.swings != swings)
             {
                 if (swings >= 0 && S.stats.swings > swings)
+                {
                     kick.v += 3.5f;
+                    signPop.v -= 3;
+                    busy = 1.4f;
+                }
                 swings = S.stats.swings;
             }
-            cut = Mathf.Lerp(cut, damage, 1 - Mathf.Exp(-20 * dt));
             if (l != look)
             {
                 look = l;
                 kick.x = 0.72f;
                 kick.v = 5;
-                cut = damage;
                 turn = l is Look.Missing ? 20 : 0;
-                cross.MarkDirtyRepaint();
-            }
-            else if (Mathf.Abs(cut - shownCut) > 0.01f)
-            {
-                shownCut = cut;
                 cross.MarkDirtyRepaint();
             }
             turn = Mathf.MoveTowards(turn, 0, dt * 80);
             var k = kick.Tick(dt, 1, 4.5f, 0.34f);
             Scale(cross, k, k);
             Turn(cross, look == Look.Missing ? Mathf.Sin(turn) * 8 : 0);
+            Signing(dt);
             Prompting(dt);
             Hinting(dt);
         }
 
-        bool target;
+        // ---- the sign on the strap ------------------------------------------------------------------------------------------------------------------------
+        /// <summary>The ring of bites, or the hand, hangs over the strap that the next press works on. That is the middle of the view, most of the time.</summary>
+        void Signing(float dt)
+        {
+            bool on = look is Look.Snip or Look.Pull;
+            since += dt;
+            signT = Mathf.MoveTowards(signT, on ? 1 : 0, dt * (on ? 9 : 7));
+            bool visible = signT > 0;
+            Show(sign, visible);
+            Show(arrow, visible && shownPull);
+            if (!visible)
+            {
+                at = default;
+                shownStrap = null;
+                Show(thread, false);
+                hints.style.translate = new Translate(0, 0);
+                return;
+            }
+            if (on)
+            {
+                var hands = Hands.I;
+                var s = hands.Target;
+                bool pull = look == Look.Pull;
+                int left = pull ? 0 : Hands.Bites(s),
+                    all = Mathf.Max(left, Hands.AllBites);
+                if (pull != shownPull)
+                {
+                    shownPull = pull;
+                    since = 0;
+                    signPop.x = pull ? 0.35f : 0.7f;
+                    signPop.v = pull ? 11 : 5;
+                    Show(arrow, pull);
+                    sign.MarkDirtyRepaint();
+                }
+                else if (s != shownStrap)
+                {
+                    signPop.x = 0.8f;
+                    signPop.v = 4;
+                    since = 1;
+                }
+                else if (left < bites)
+                {
+                    popped = 0;
+                    signPop.v += 7;
+                }
+                if (left != bites || all != allBites)
+                {
+                    bites = left;
+                    allBites = all;
+                    sign.MarkDirtyRepaint();
+                }
+                var to = Vector2.zero;
+                if (hands.TargetAway > 1 && HudFrame.Project(hands.TargetAt, out var p))
+                {
+                    to = p - new Vector2(HudFrame.W, HudFrame.H) / 2;
+                    to.x = Mathf.Clamp(to.x, -HudFrame.W * 0.25f, HudFrame.W * 0.25f);
+                    to.y = Mathf.Clamp(to.y, -HudFrame.H * 0.25f, HudFrame.H * 0.17f);
+                    run ??= Hud.I.Part<HudRun>();
+                    if (run?.Covers is { } r && to.y + HudFrame.H / 2 + 110 > r.yMin && to.y + HudFrame.H / 2 - 60 < r.yMax)
+                        to.x = Mathf.Min(to.x, r.xMin - HudFrame.W / 2 - 64); // the tag of a run hangs there
+                    if (to.magnitude < 34)
+                        to = Vector2.zero;
+                }
+                at = shownStrap == null ? to : Vector2.Lerp(at, to, 1 - Mathf.Exp(-(s == shownStrap ? 22 : 13) * dt));
+                shownStrap = s;
+            }
+            if (popped < 0.4f || since < 0.5f)
+            {
+                popped += dt;
+                sign.MarkDirtyRepaint();
+            }
+            var k = signPop.Tick(dt, 1, 3.8f, 0.34f);
+            Scale(sign, k, k);
+            Scale(arrow, k, k);
+            Shift(sign, at.x, at.y);
+            Shift(arrow, at.x, at.y + 5 + 5 * Mathf.Sin(Time.unscaledTime * 8));
+            sign.style.opacity = arrow.style.opacity = signT;
+            hints.style.translate = new Translate(at.x, at.y);
+            var far = at.magnitude;
+            if (far > 50 != aside)
+            {
+                aside = !aside;
+                cross.MarkDirtyRepaint();
+            }
+            Show(thread, far > 62);
+            if (far > 62)
+            {
+                thread.style.width = Mathf.Round(far) - 46;
+                thread.style.rotate = new Rotate(Angle.Radians(Mathf.Atan2(at.y, at.x)));
+                thread.style.opacity = signT;
+            }
+        }
+
+        bool shownPull,
+            aside;
+        HudRun run;
 
         void Prompting(float dt)
         {
@@ -241,7 +356,8 @@ namespace BigTangle
                 Device = Controls.Device;
                 shownHint = null;
             }
-            if (h != shownHint)
+            bool quiet = proud > 0 && look == Look.Dot;
+            if (h != shownHint && !quiet) // the old words fade as they are
             {
                 var first = string.IsNullOrEmpty(shownHint);
                 if (h != "")
@@ -252,7 +368,10 @@ namespace BigTangle
                 }
                 shownHint = h;
             }
-            hintT = Mathf.MoveTowards(hintT, h != "" ? 1 : 0, dt * (h != "" ? 7 : 5));
+            // whoever is cutting knows the button by now, and wants to see the cut
+            busy -= dt;
+            bool show = h != "" && !quiet && !(busy > 0 && look == Look.Snip);
+            hintT = Mathf.MoveTowards(hintT, show ? 1 : 0, dt * (show ? 7 : 5));
             Show(hints, hintT > 0);
             hints.style.opacity = hintT;
         }
@@ -276,7 +395,14 @@ namespace BigTangle
                 if (Touching && word is "snip" or "pull" or "rake" or "cut" && action != null && Touching)
                     continue;
                 var box = Make(hints, "row");
-                box.style.marginLeft = box.style.marginRight = 12;
+                box.style.marginLeft = box.style.marginRight = 6;
+                // a dark ground: rope is as pale as the letters
+                box.style.backgroundColor = new Color(Ink.r, Ink.g, Ink.b, 0.8f);
+                box.style.borderTopLeftRadius = box.style.borderBottomRightRadius = 15;
+                box.style.borderTopRightRadius = box.style.borderBottomLeftRadius = 11;
+                box.style.paddingLeft = 8;
+                box.style.paddingRight = 13;
+                box.style.paddingTop = box.style.paddingBottom = 3;
                 if (action != null && !Touching)
                 {
                     var c = new KeyCap(action, 34);
@@ -291,21 +417,13 @@ namespace BigTangle
                 }
                 var l = Say(box, 23, "t-strong", "c-cream");
                 l.text = word;
-                l.style.textShadow = new TextShadow
-                {
-                    offset = new Vector2(2, 2.5f),
-                    color = Ink,
-                    blurRadius = 0,
-                };
-                l.style.unityTextOutlineColor = Ink;
-                l.style.unityTextOutlineWidth = 1.2f;
             }
         }
 
         // ---- the crosshair --------------------------------------------------------------------------------------------------------------------------------
         void Draw(MeshGenerationContext g)
         {
-            var p = new Pen(g.painter2D, new Vector2(48, 48));
+            var p = new Pen(g.painter2D, new Vector2(Half, Half));
             switch (look)
             {
                 case Look.Dot:
@@ -314,11 +432,11 @@ namespace BigTangle
                 case Look.Free:
                     p.Ring(0, 0, 8, Ink, 6).Ring(0, 0, 8, Cream, 2.6f);
                     break;
-                case Look.Snip:
-                    Snip(p);
+                case Look.Pull when !aside:
                     break;
+                case Look.Snip:
                 case Look.Pull:
-                    Icon.Draw(new Pen(p.P, p.On(-19, -20), 0.6f), "hand", Cream);
+                    p.Disc(0, 0, 5.5f, Ink).Disc(0, 0, 3.2f, Cream);
                     break;
                 case Look.Silk:
                     p.Disc(0, 0, 24, Fade(Bulb, 0.35f));
@@ -381,21 +499,75 @@ namespace BigTangle
             }
         }
 
-        /// <summary>Two brackets that close like shears the more of the strap is cut.</summary>
-        void Snip(Pen p)
+        /// <summary>Whole: a ring with a piece for every bite it still takes, and the shears. Loose: the hand, with a little burst when it comes.</summary>
+        void DrawSign(MeshGenerationContext g)
         {
-            float gap = Mathf.Lerp(19, 8, cut);
-            var c = Color.Lerp(Cream, Mustard, cut);
+            var p = new Pen(g.painter2D, new Vector2(Half, Half));
+            if (shownPull)
+            {
+                if (since < 0.45f)
+                {
+                    float f = Out(since / 0.45f),
+                        w = 1 - f;
+                    for (int pass = 0; pass < 2; pass++)
+                    for (int i = 0; i < 10; i++)
+                    {
+                        var a = i * 0.6283f + 0.3f;
+                        float c = Mathf.Cos(a),
+                            s = Mathf.Sin(a),
+                            r0 = 34 + 24 * f,
+                            r1 = r0 + 14 * w + 2;
+                        p.Stroke(c * r0, s * r0, c * r1, s * r1, pass == 0 ? Ink : Mustard, pass == 0 ? 12 * w + 1 : 6 * w);
+                    }
+                }
+                Icon.Draw(new Pen(p.P, p.On(-31, -36), 0.96f), "hand", Cream);
+                return;
+            }
+            const float r = 43,
+                open = 74; // degrees at the bottom, for the shears
+            float part = (360 - open) / allBites,
+                gap = Mathf.Min(part * 0.4f, 21);
             for (int pass = 0; pass < 2; pass++)
-            for (int s = -1; s <= 1; s += 2)
-                p.Line(
-                    $"M{s * (gap - 7):0.0} -15 L{s * gap:0.0} -15 C{s * (gap + 5):0.0} -8 {s * (gap + 5):0.0} 8 {s * gap:0.0} 15 L{s * (gap - 7):0.0} 15",
-                    pass == 0 ? Ink : c,
-                    pass == 0 ? 9 : 4.2f
-                );
-            p.Disc(0, 0, 4.5f, Ink).Disc(0, 0, 2.5f, c);
-            if (cut > 0.02f)
-                p.Arc(0, 0, 32, cut, Ink, 8).Arc(0, 0, 32, cut, Mustard, 4);
+            for (int i = 0; i < allBites; i++)
+            {
+                bool left = i >= allBites - bites;
+                float a = 90 + open / 2 + i * part + gap / 2,
+                    b = a + part - gap;
+                if (pass == 0)
+                    Piece(p, r, a, b, left ? Ink : Fade(Ink, 0.55f), left ? 15 : 8);
+                else if (left)
+                    Piece(p, r, a, b, Cream, 7.5f);
+                if (!left && i == allBites - bites - 1 && popped < 0.35f)
+                {
+                    var f = popped / 0.35f;
+                    Piece(p, r + 26 * Out(f), a, b, Fade(pass == 0 ? Ink : Tomato, 1 - f), (pass == 0 ? 15 : 8) * (1 - f * 0.6f));
+                }
+            }
+            Icon.Draw(new Pen(p.P, p.On(-20, r - 22), 0.62f), "shears", Cream);
+        }
+
+        static void Piece(Pen p, float r, float from, float to, Color c, float width)
+        {
+            p.P.BeginPath();
+            p.P.Arc(p.On(0, 0), r, Angle.Degrees(from), Angle.Degrees(to));
+            p.P.strokeColor = c;
+            p.P.lineWidth = width;
+            p.P.Stroke();
+        }
+
+        /// <summary>Two arrowheads under the hand: towards you.</summary>
+        static void DrawArrow(MeshGenerationContext g)
+        {
+            var p = new Pen(g.painter2D, new Vector2(Half, Half));
+            p.Line("M-17 36 L0 48 L17 36 M-12 51 L0 60 L12 51", Ink, 14).Line("M-17 36 L0 48 L17 36 M-12 51 L0 60 L12 51", Mustard, 6.5f);
+        }
+
+        /// <summary>From the middle of the view to the strap.</summary>
+        static void DrawThread(MeshGenerationContext g)
+        {
+            var w = g.visualElement.layout.width;
+            var p = new Pen(g.painter2D, Vector2.zero);
+            p.Stroke(16, 4.5f, w, 4.5f, Ink, 7).Stroke(16, 4.5f, w, 4.5f, Cream, 3);
         }
     }
 }

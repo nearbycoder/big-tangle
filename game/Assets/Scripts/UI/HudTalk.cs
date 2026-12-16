@@ -93,7 +93,7 @@ namespace BigTangle
                 Place(Root, (HudFrame.W - w) / 2, null, null, HudFrame.B + (HudFrame.W < 1560 ? 104 : 22));
         }
 
-        public override Rect? Covers => on ? strip.worldBound : null;
+        public override Rect? Covers => on && slide <= 0 ? strip.worldBound : null;
 
         /// <summary>True while somebody talks or is about to.</summary>
         public bool Busy => on || queue.Count > 0;
@@ -174,6 +174,8 @@ namespace BigTangle
                     slide = 1;
                 }
             }
+            else if (typed >= letters && wait <= 0 && slide > 0 && Next > 0)
+                Begin(); // somebody speaks while the old line is on its way out: it turns round and comes back
             t += dt;
             slide = Mathf.MoveTowards(slide, typed >= letters && wait <= 0 && Next == 0 ? 1.2f : 0, dt * 3.4f);
             float far = slide > 1 ? 1 : 1 - (typed >= letters && wait <= 0 ? 1 - slide * slide : Back(1 - slide));

@@ -96,7 +96,7 @@ namespace BigTangle
             yield return Fresh();
             Player.I.Place(new Vector3(-3, 0, -12.4f), 10);
             Player.I.Pitch = -14;
-            yield return Wait(0.6f);
+            yield return Wait(2.5f);
             Busy();
             Hands.I.Select("pins");
             foreach (var (w, h) in new[] { (1600, 900), (1280, 720), (2560, 1080), (2340, 1080), (2048, 1536) })
@@ -706,7 +706,8 @@ namespace BigTangle
             Check(Mathf.DeltaAngle(yaw, Player.I.Yaw) < -3, "and turns the camera on the way: " + Mathf.DeltaAngle(yaw, Player.I.Yaw));
             yield return Shot("touch_snip");
             Ui.Open(Panel.Pause);
-            yield return Wait(0.3f);
+            yield return new WaitForSecondsRealtime(0.4f); // the pad looks by the real clock whether it is still there
+            yield return null;
             Check(!Controls.Touch.cut, "a panel takes the fingers off the buttons");
             yield return Shot("touch_pause");
             Inside("touch pause");

@@ -1599,9 +1599,11 @@ namespace BigTangle
         // ---- Dot on the loudspeaker --------------------------------------------------------------------------------------
         public static readonly Dictionary<string, string[]> Barks = new()
         {
-            ["start"] = new[] { "Morning. You're the new hire. That's the ball. Start at the outside and work your way in." },
-            ["twine"] = new[] { "{cut} snips. {take} pulls. That's the whole interview." },
-            ["cutready"] = new[] { "It's loose. Now pull it!" },
+            ["start"] = new[] { "Morning. You're the new hire. That's the ball. Walk on up to it." },
+            ["walkup"] = new[] { "Go on, get up close. It doesn't bite. Find the marked strap." },
+            ["twine"] = new[] { "See the marked strap? {cut}, three times." },
+            ["cutready"] = new[] { "That one's loose. {take}, and off it comes." },
+            ["firstoff"] = new[] { "That's one. Eleven more and I'll unlock the barn." },
             ["full"] = new[] { "Basket's full. Barn's the big red one.", "That basket's done. So is your back, I bet." },
             ["needrake"] = new[] { "That's wool. Shears won't help you there. See Hank about a rake." },
             ["needhose"] = new[] { "Garden hose. You'll want a bigger rake for that." },

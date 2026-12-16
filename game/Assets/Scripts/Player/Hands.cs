@@ -4,7 +4,7 @@ using UnityEngine;
 namespace BigTangle
 {
     /// <summary>Everything the player does with two buttons. Left works (the right tool comes up by itself), right pulls straps and gathers yarn.</summary>
-    public sealed class Hands : MonoBehaviour
+    public sealed partial class Hands : MonoBehaviour
     {
         public static Hands I { get; private set; }
         public const float Reach = 3.3f;
@@ -56,12 +56,12 @@ namespace BigTangle
             denyWait,
             listenWait,
             spin,
-            gatherFor;
+            gatherFor,
+            gaveWait; // above 0: the last strap has only just parted
         bool struck;
         Vector3 swayV;
         Vector2 swayLook;
         static readonly List<Strap> near = new();
-        static readonly int Hover = Shader.PropertyToID("_BT_Hover");
 
         /// <summary>The hands are busy with something else (a ladder): whatever they hold goes down out of sight.</summary>
         public bool Stow;
@@ -179,6 +179,7 @@ namespace BigTangle
             denyWait -= dt;
             listenWait -= dt;
             gatherFor -= dt;
+            gaveWait -= dt;
             if (RunLeft > 0 && (RunLeft -= dt) <= 0)
             {
                 RunSteps = 0;
@@ -190,7 +191,7 @@ namespace BigTangle
                     Show("pearl_hands");
                 HasAim = false;
                 Hint = "";
-                Shader.SetGlobalFloat(Hover, -1);
+                Choose(-1);
                 Animate(dt);
                 return;
             }
@@ -202,7 +203,7 @@ namespace BigTangle
                 Special = "auto";
             HasAim = Ball.I.Raycast(P.Eye, P.Look, 7, out Aim);
             AimStrap = HasAim && Aim.strap != null ? Aim.strap : null;
-            Shader.SetGlobalFloat(Hover, AimStrap != null && Aim.dist < E.PullReach ? AimStrap.id : -1);
+            Choose(dt);
             Hint = "";
             if (Carrying)
                 Holding();
@@ -240,59 +241,81 @@ namespace BigTangle
         // ---- left button -----------------------------------------------------------------------------------------------------------------------------
         void Work()
         {
-            bool close = HasAim && Aim.dist < Reach;
-            var prey = Hittables.Aim(P.Eye, P.Look, Reach);
+            bool close = HasSeen && Seen.dist < Reach,
+                wool = close && Seen.strap == null;
             if (swing < 0)
                 Show(
-                    prey != null && !close ? (E.Tier("rake") > 0 ? Rake : Shears)
-                    : close && Aim.strap == null ? ToolFor(Aim.mat)
-                    : close || E.Tier("rake") == 0 || !HasAim ? Shears
+                    Whole != null ? Shears
+                    : AtPrey && !close ? (E.Tier("rake") > 0 ? Rake : Shears)
+                    : wool ? ToolFor(Seen.mat)
+                    : close || E.Tier("rake") == 0 || !HasSeen ? Shears
                     : now?.name is { } n && !n.StartsWith("basket") ? n
                     : Shears
                 );
-            if (close && Aim.strap != null)
-                Hint = Aim.strap.cut ? Controls.Name("take") + ": pull" : Controls.Name("cut") + ": snip";
-            else if (close)
+            if (Digging && (Target == null || TargetAway > 10))
                 Hint =
-                    Missing(Aim.mat) is { } w ? w
-                    : Aim.mat == Mat.Silk ? Controls.Name("take") + ": touch"
-                    : Controls.Name("cut") + ": " + (Aim.mat == Mat.Cable ? "cut" : "rake");
-            if (swing >= 0 || !Controls.Cut || gatherFor > 0)
+                    Seen.mat == Mat.Silk ? Words("take", "touch")
+                    : Seen.mat == Mat.Cable ? Words("cut", "cut")
+                    : Words("cut", "rake");
+            else if (Target != null)
+                Hint = Target.cut ? Words("take", "pull") : Words("cut", "snip");
+            else if (wool)
+                Hint = Missing(Seen.mat) ?? "";
+            if (swing > 0.25f && Controls.CutDown && biting == null)
+                again = true; // a quick finger does not wait for the shears
+            bool press = Controls.CutDown || again;
+            if (gatherFor > 0 && press && Whole != null && pourLeft <= 0)
+                gatherFor = 0; // whoever wants to snip has finished gathering
+            if (Whole is { begun: false } && (gaveWait > 0 && Slack != null || spent && !press))
+            { // whoever clicks once too often, or holds the button since the last one, does not want to start the next. A new press that lasts does, in a moment
+                again = false;
                 return;
+            }
+            if (swing >= 0 || !Controls.Cut && !again || gatherFor > 0)
+                return;
+            again = false;
             var tool = want;
-            if (!close && prey == null)
+            if (Whole == null && !Digging && !AtPrey)
             {
-                if (Controls.CutDown)
-                    Swing(tool, 0.4f);
-                return;
-            }
-            if (prey == null && Aim.strap == null && Missing(Aim.mat) != null)
-            {
-                if (denyWait <= 0)
+                if (press)
                 {
-                    denyWait = 2.5f;
-                    Sfx.Play("deny", null, 0.6f);
-                    Game.Bark(
-                        Aim.mat switch
-                        {
-                            Mat.Wool or Mat.Lights => "needrake",
-                            Mat.Hose or Mat.Braid => "needhose",
-                            Mat.Tape => "needtape",
-                            Mat.Cable => "needcable",
-                            _ => "needknot",
-                        }
-                    );
+                    if (wool && Slack == null && denyWait <= 0)
+                    {
+                        denyWait = 2.5f;
+                        Sfx.Play("deny", null, 0.6f);
+                        Game.Bark(
+                            Seen.mat switch
+                            {
+                                Mat.Wool or Mat.Lights => "needrake",
+                                Mat.Hose or Mat.Braid => "needhose",
+                                Mat.Tape => "needtape",
+                                Mat.Cable => "needcable",
+                                _ => "needknot",
+                            }
+                        );
+                    }
+                    Swing(tool, 0.4f);
                 }
-                if (Controls.CutDown)
-                    Swing(tool, 0.45f);
                 return;
             }
+            biting = Whole;
             Swing(
                 tool,
                 tool.StartsWith("rake") ? E.RakeTime
                     : tool.StartsWith("grinder") ? 0.13f
                     : 0.36f / (tool.StartsWith("shears") ? 1 + E.Bonus("snip") : 1)
             );
+        }
+
+        static readonly Dictionary<(string, string), string> words = new();
+
+        /// <summary>"Left click: snip". Put together once, then kept.</summary>
+        static string Words(string action, string does)
+        {
+            var key = (Controls.Name(action), does);
+            if (!words.TryGetValue(key, out var s))
+                words[key] = s = key.Item1 + ": " + does;
+            return s;
         }
 
         string ToolFor(Mat m) =>
@@ -322,7 +345,7 @@ namespace BigTangle
             swingTime = time;
             struck = false;
             if (tool.StartsWith("shears"))
-                Sfx.Play("snip", null, 0.55f);
+                Sfx.Play("snip", null, 0.55f, 1 + E.Bonus("snip")); // the blades have to kiss when Strike comes
             S.stats.swings++;
         }
 
@@ -331,39 +354,23 @@ namespace BigTangle
             struck = true;
             var prey = Hittables.Aim(P.Eye, P.Look, Reach);
             float power = 1 + E.Tier("rake") + E.Tier("shears") * 0.5f;
-            bool hit = Ball.I.Raycast(P.Eye, P.Look, Reach + 0.3f, out var h);
-            if (prey != null && (!hit || (prey.HitAt - P.Eye).magnitude - prey.HitSize < h.dist + 0.5f))
+            if (prey != null && Before(prey))
             {
                 prey.Hit(power, P.Eye);
                 catchPop = 0.3f;
                 return;
             }
-            if (!hit)
-                return;
-            var tool = now?.name ?? "";
-            if (h.strap != null)
+            if (biting != null)
             {
-                if (h.strap.cut || !tool.StartsWith("shears"))
-                    return;
-                Fx.Strands(h.point, h.normal, Loose.ColorOf(Mat.Twine, 0), 5);
-                bool gave = Ball.I.Snip(h.strap, E.Snip, h.point);
-                Bus.Shake(0.04f);
-                if (gave)
-                {
-                    Sfx.Play("snip_cut", h.point, 0.9f);
-                    Fx.Strands(h.point, h.normal, Loose.ColorOf(Mat.Twine, 0), 14);
-                    if (S.stats.straps == 0)
-                        Game.Bark("cutready");
-                }
-                if (E.Tier("shears") >= 4)
-                {
-                    Ball.I.straps.Near(h.point - Ball.Centre, 2.6f, near);
-                    foreach (var s in near)
-                        if (s != h.strap && !s.cut)
-                            Ball.I.Snip(s, E.Snip, h.point);
-                }
+                if (biting == Whole)
+                    Snip(biting, whole.at, whole.outward);
+                biting = null;
                 return;
             }
+            if (!HasSeen || Seen.strap != null || Seen.dist > Reach + 0.3f)
+                return;
+            var h = Seen;
+            var tool = now?.name ?? "";
             bool grind = tool.StartsWith("grinder");
             if (!grind && !tool.StartsWith("rake"))
                 return;
@@ -404,15 +411,38 @@ namespace BigTangle
                 Bus.Did(Deed.Rake, res.main.ToString(), res.balls);
         }
 
+        /// <summary>One bite: always into the strap that is marked, where it is marked.</summary>
+        void Snip(Strap s, Vector3 at, Vector3 outward)
+        {
+            bool gave = Ball.I.Snip(s, E.Snip, at, side < 0);
+            Fx.Snip(biteAt, outward, s, gave);
+            Bus.Shake(0.04f);
+            if (gave)
+            {
+                spent = true;
+                again = false;
+                gaveWait = AllBites > 1 ? 0.4f : 0;
+                Sfx.Play("snip_cut", at, 0.9f);
+            }
+            if (E.Tier("shears") < 4)
+                return;
+            Ball.I.straps.Near(at - Ball.Centre, 2.6f, near);
+            foreach (var k in near)
+                if (k != s && !k.cut)
+                {
+                    Ball.I.Snip(k, E.Snip, at, side < 0);
+                    Fx.Strands((Vector3)k.Point(0, k.cutV, 0.05f) + Ball.Centre, (Vector3)k.at, Straps.ColorOf(k), 5);
+                }
+        }
+
         // ---- right button ----------------------------------------------------------------------------------------------------------------------------
         void Taking(float dt)
         {
             if (!Controls.Take)
                 return;
-            var s = AimStrap != null && AimStrap.cut && Aim.dist < E.PullReach ? AimStrap : Assist();
-            if (HasAim && Aim.mat == Mat.Silk && Aim.strap == null && Aim.dist < 3.2f && Cocoon.I)
+            if (HasSeen && Seen.mat == Mat.Silk && Seen.strap == null && Seen.dist < 3.2f && Cocoon.I)
             {
-                Cocoon.I.Touch(Aim.point);
+                Cocoon.I.Touch(Seen.point);
                 return;
             }
             if (Cocoon.I && Cocoon.I.TryPull(dt))
@@ -420,10 +450,10 @@ namespace BigTangle
                 Show("empty_hands");
                 return;
             }
-            if (s != null)
+            if (Slack != null)
             {
                 if (pullWait <= 0)
-                    Pull(s);
+                    Pull(Slack);
                 return;
             }
             int room = E.BasketSize - E.BasketCount;
@@ -453,34 +483,10 @@ namespace BigTangle
             }
         }
 
-        /// <summary>Holding the button and sweeping over cut straps pulls them all: take the nearest one close to the crosshair.</summary>
-        Strap Assist()
-        {
-            Strap best = null;
-            float bs = 0.955f;
-            var eye = P.Eye;
-            var look = P.Look;
-            foreach (var s in Ball.I.straps.All)
-            {
-                if (!s.on || !s.cut)
-                    continue;
-                var p = (Vector3)(s.at * 8.85f) + Ball.Centre - eye;
-                var m = p.magnitude;
-                if (m > E.PullReach + 0.6f)
-                    continue;
-                var c = Vector3.Dot(p / m, look);
-                if (c > bs && Vector3.Dot((Vector3)s.at, -p) > -0.5f)
-                {
-                    bs = c;
-                    best = s;
-                }
-            }
-            return best;
-        }
-
         void Pull(Strap s)
         {
             pullWait = 0.15f;
+            gaveWait = 0; // the loose one is off, the next click is meant
             lean = 1;
             RunSteps = RunLeft > 0 ? RunSteps + 1 : 1;
             RunLeft = E.RunTime;
@@ -489,6 +495,7 @@ namespace BigTangle
             int note = RunSteps <= 16 ? RunSteps : 9 + (RunSteps - 17) % 8;
             int extra = Mathf.RoundToInt((RunMul - 1) * 5 + (Tension.Yield - 1) * 4);
             var at = (Vector3)(s.at * 9) + Ball.Centre;
+            pulledAt = at;
             Ball.I.Pull(s, P.Eye - P.Up * 0.4f, extra);
             Sfx.Play("zip", at, 0.7f, 1 + Mathf.Min(RunSteps, 20) * 0.015f);
             Sfx.Play("pluck_" + note.ToString("00"), null, 0.8f, 1, 0);
@@ -681,7 +688,8 @@ namespace BigTangle
             float was = swing;
             if (swing >= 0)
             {
-                swing += dt / swingTime;
+                if (biting == null || raise > 0.5f && now.name == want) // the shears come up before they bite
+                    swing += dt / swingTime;
                 if (!struck && swing >= 0.36f)
                     Strike();
                 if (swing >= 1)
@@ -708,20 +716,7 @@ namespace BigTangle
             rot.x += (1 - raise) * 30;
             var n = now.name;
             if (n.StartsWith("shears"))
-            { // open wide, snap shut, settle
-                float wide = Mathf.SmoothStep(0, 1, t / 0.2f),
-                    shut = Mathf.Clamp01((t - 0.22f) / 0.12f),
-                    rest = Mathf.SmoothStep(0, 1, (t - 0.5f) / 0.5f);
-                shut *= shut;
-                var open = swing < 0 ? 3 : Mathf.Lerp(Mathf.Lerp(Mathf.Lerp(3, -13, wide), 15, shut), 3, rest);
-                var bite = shut * (1 - rest);
-                pos += new Vector3(-0.05f, 0.035f, 0.075f) * (wide * (1 - rest) * 0.55f + bite * 0.45f);
-                rot += new Vector3(-3 * wide * (1 - shut) + 4 * bite, -5 * wide * (1 - rest), 3 * bite);
-                if (now.a)
-                    now.a.localRotation = Quaternion.Euler(0, open, 0);
-                if (now.b)
-                    now.b.localRotation = Quaternion.Euler(0, -open, 0);
-            }
+                Bite(t, dt, ref pos, ref rot);
             else if (n == "rake_4" || n.StartsWith("grinder"))
             {
                 bool on = Controls.Cut && Game.Playing && n == want;

@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Chalk
+  m_Shader: {fileID: 4800000, guid: fb69dd950b2750f589e450d3eeaf1c66, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _Comp: 8
+    - _Mask: 15
+    - _Number: 0
+    - _Op: 0
+    - _Read: 255
+    - _Ref: 0
+    - _Write: 255
+    m_Colors:
+    - _Across: {r: 0, g: 0, b: 1, a: 0.5}
+    - _Along: {r: 1, g: 0, b: 0, a: 2}
+    - _At: {r: 0, g: 1, b: 0, a: 9}
+    - _Blow: {r: 1, g: 0, b: 0, a: 0}
+    - _Cut: {r: 0, g: 0.3, b: 0, a: 0}
+    - _Form: {r: 0, g: 0, b: 0, a: 0}
+    - _Line: {r: 0, g: 0, b: 0.5, a: 0}
+    - _Shove: {r: 0, g: 0, b: 0, a: 0}
+    - _Tint: {r: 1, g: 1, b: 1, a: 1}
+    - _What: {r: 1, g: 0, b: 0, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

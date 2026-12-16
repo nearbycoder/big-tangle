@@ -57,64 +57,135 @@ def fibre(dur, rate, f1, f2, r, size=0.0018, tone=0.35):
 
 # ---------------------------------------------------------------- shears, straps, the combo ladder
 
-@fx("snip", 3)
+STRIKE = 0.128                                                            # seconds from the press to the bite (Hands: 0.36 of a swing of 0.36 s)
+
+
+def steel(k, r, d=0.12):
+    """Two blades slide into each other: a short ring, no bell."""
+    return unit(modal(np.array([1480, 2310, 3340, 4700]) * k, [1, .75, .35, .12], [.060, .042, .030, .018], d, r))
+
+
+@fx("snip", 3, peak=-5)
 def snip(i, r):
-    x = zeros(0.42)
+    """The shears alone, at every press: they open with a breath and meet. What they bite is in bite_xx."""
+    x = zeros(0.45)
     k = [1.0, 1.07, 0.94][i]
-    sl = noise(0.075, r)
-    sl = tvf(sl, lambda t, f: bell(f, 1900 * k * (1 + 1.1 * t / 0.075), 0.42), 256, 64)
-    place(x, unit(sl) * np.linspace(0.15, 1, len(sl)) ** 1.5 * np.r_[np.ones(len(sl) - 60), np.linspace(1, 0, 60)], 0, 0.30)
-    place(x, unit(fibre(0.06, 420, 700, 2600, r)), 0.028, 0.42)
-    close = modal(np.array([1620, 2480, 3560, 5050]) * k, [1, .8, .45, .2], [.07, .05, .035, .02], 0.12, r)
-    place(x, unit(close), 0.078, 0.34)
-    place(x, unit(thump(165, 0.1, 0.06, 1.6, r, 0.3)), 0.076, 0.45)
-    place(x, unit(mute([50, 52, 47][i], 0.28, 0.8, i)), 0.080, 0.75)
+    op = noise(0.075, r)                                                   # opening: steel over steel, upwards
+    op = tvf(op, lambda t, f: bell(f, 1250 * k * (1 + 0.9 * t / 0.075), 0.40), 256, 64)
+    place(x, unit(op) * hump(len(op), 0.6), 0.0, 0.22)
+    place(x, steel(k * 0.82, r, 0.06), 0.006, 0.10)
+    n = n_of(0.040)                                                       # closing: quicker, and it ends in the kiss
+    cl = tvf(noise(0.040, r), lambda t, f: bell(f, 2000 * k * (1 + 0.7 * t / 0.040), 0.42), 256, 64)
+    place(x, unit(cl) * np.linspace(0.1, 1, n) ** 1.6, STRIKE - 0.038, 0.30)
+    place(x, steel(k, r), STRIKE, 0.42)
+    place(x, unit(thump(172 * k, 0.1, 0.06, 1.5, r, 0.25)), STRIKE, 0.55)     # the handles, in a leather glove
+    place(x, unit(mute([50, 52, 47][i], 0.2, 0.6, i)), STRIKE + 0.002, 0.30)
     return room(x, "near", 0.3)
+
+
+def _bite(step):
+    m = [55, 59, 62][step]                                                # G, B, D: the strap gets tighter with every bite, and wants to go home to G
+
+    def make(i, r):
+        x = zeros(0.6)
+        q = [1.0, 1.04, 0.97][step]
+        crunch = fibre(0.075, np.linspace(900, 250, n_of(0.075)), 420, 2100 + 200 * step, r, 0.0024, 0.5)
+        place(x, unit(crunch) * np.linspace(1, 0.35, len(crunch)), 0.0, 0.62)
+        bed = tvf(noise(0.06, r), lambda t, f: bell(f, 900 - 5000 * t, 0.55))                # the blades go through something soft
+        place(x, unit(bed) * env(0.06, 0.001, 0.05), 0.0, 0.34)
+        place(x, unit(thump(148 + 10 * step, 0.14, 0.08, 1.9, r, 0.4)), 0.0, 0.85)
+        place(x, steel(q, r), 0.004, 0.14)
+        n = n_of(0.46)                                                    # the strap itself answers, and creeps upwards
+        f = mtof(m) * 2 ** (curve([(0, -0.9), (0.035, 0.25), (0.10, 0.0), (0.46, 0.35)], n) / 12)
+        e = np.zeros(n)
+        e[:3000] = pick(SR / mtof(m), 3000, r, 2400 + 300 * step, 0.35, 0.22)
+        s = string_tv(e, f, 0.34 + 0.06 * step, 0.09, 2600)
+        place(x, unit(body(s, "guitar")[:n]), 0.006, 0.62)
+        for t in [[0.052], [0.045, 0.088], [0.036, 0.066, 0.104]][step]:                     # strands that let go by themselves
+            place(x, pop(r, 1.0 + 0.12 * step), t + 0.006 * r.random(), 0.34)
+        return room(x, "near", 0.32)
+    return make
+
+
+def pop(r, k=1.0, d=0.07):
+    """One strand of twine parts: a dry tick and a very short note."""
+    f = k * r.uniform(300, 520)
+    p = pluck(f, d, 0.05, 0.015, bright=2600, hard=0.6, pos=0.3, seed=("pop", float(r.random())))
+    y = unit(body(p, "plank")[:n_of(d)]) * env(d, 0.0004, 0.06)
+    tick = bp(noise(0.012, r), 900, 3200) * env(0.012, 0.0003, 0.008)
+    y[:len(tick)] += 0.35 * unit(tick)
+    return unit(y)
+
+
+for _k in range(3):
+    fx("bite_%02d" % (_k + 1), peak=-4)(_bite(_k))
 
 
 @fx("snip_cut")
 def snip_cut(i, r):
-    x = zeros(1.5)
-    place(x, unit(fibre(0.05, 700, 800, 3200, r)), 0, 0.35)
-    place(x, unit(thump(150, 0.16, 0.09, 2.6, r, 0.5)), 0.022, 0.8)
-    n = n_of(1.4)
-    f = mtof(43) * 2 ** (curve([(0, 2.2), (0.09, -0.4), (0.2, 0.15), (0.4, 0), (1.4, -0.1)], n) / 12)
+    """The last strands part one after the other (0.12 s), then the strap goes slack: a low flop and a thin string left over."""
+    x = zeros(1.6)
+    ts = 0.118 * np.linspace(0, 1, 8) ** 0.72                              # slow at first, then faster and faster
+    for j, t in enumerate(ts):
+        place(x, pop(r, 1.35 - 0.07 * j), t + 0.003 * r.random(), 0.42 + 0.055 * j)
+    place(x, unit(fibre(0.12, np.linspace(250, 900, n_of(0.12)), 700, 2600, r)), 0.0, 0.16)
+    t0 = 0.122
+    place(x, unit(lp(thump(88, 0.30, 0.17, 2.3, r, 0.4), 900)), t0, 0.80)
+    flop = bp(noise(0.2, r), 170, 620, 1) * env(0.2, 0.006, 0.15)                       # half a metre of rope falls back on rope
+    place(x, unit(flop), t0 + 0.004, 0.55)
+    place(x, unit(lp(thump(96, 0.2, 0.1, 1.5, r, 0.2), 500)), t0 + 0.105, 0.28)
+    n = n_of(1.3)
+    f = mtof(43) * 2 ** (curve([(0, 3.4), (0.10, -0.7), (0.22, 0.25), (0.42, 0), (1.3, -0.12)], n) / 12)
     e = np.zeros(n)
-    e[:3000] = pick(SR / 98, 3000, r, 2600, 0.35, 0.2)
-    lo = body(string_tv(e, f, 1.25, 0.2, 2500), "guitar")[:n]
-    place(x, unit(sat(lo, 1.6)), 0.024, 0.9)
-    fr = fibre(0.35, np.linspace(160, 5, n_of(0.35)), 900, 3000, r)
-    place(x, unit(fr) * np.linspace(1, 0, len(fr)), 0.05, 0.16)
+    e[:3000] = pick(SR / 98, 3000, r, 2100, 0.3, 0.22)
+    lo = body(string_tv(e, f, 1.0, 0.16, 2200), "guitar")[:n]
+    place(x, unit(sat(hp(lo, 85), 1.8)), t0, 0.66)
+    n = n_of(0.8)                                                          # the thin twang on top
+    f = mtof(67) * 2 ** (curve([(0, 4.5), (0.06, -1.2), (0.13, 0.5), (0.22, -0.1), (0.8, 0)], n) / 12)
+    e = np.zeros(n)
+    e[:2500] = pick(SR / mtof(67), 2500, r, 3000, 0.25, 0.16)
+    place(x, unit(body(string_tv(e, f, 0.7, 0.14, 2600), "uke")[:n]), t0 + 0.008, 0.36)
+    fr = fibre(0.3, np.linspace(120, 5, n_of(0.3)), 800, 2400, r)
+    place(x, unit(fr) * np.linspace(1, 0, len(fr)), t0 + 0.04, 0.10)
     return room(x, "porch", 0.25)
 
 
-@fx("zip", 3)
+@fx("zip", 3, peak=-4.3)
 def zip_(i, r):
-    d = 0.56
+    """A strap whips off the ball: strand after strand lets go, the loose end beats the air, and the tip flicks past. As long as the pull (0.42 s)."""
+    d = 0.43
     n = n_of(d)
     u = np.linspace(0, 1, n)
-    k = [1.0, 1.12, 0.9][i]
-    ts = poisson(90 + 480 * u ** 1.4, d, r)
+    k = [1.0, 1.1, 0.91][i]
+    ts = poisson(110 + 480 * u ** 1.3, d, r)
     w = ts / d
-    g = grains(n_of(d + 0.04), ts, k * 480 * 8.0 ** (w ** 0.9) * np.exp(0.22 * r.standard_normal(len(ts))),
-               (0.35 + 0.65 * w) * r.uniform(0.4, 1, len(ts)), 0.0032 - 0.002 * w, r, 0.6)
+    g = grains(n_of(d + 0.04), ts, k * 420 * 6.5 ** (w ** 0.9) * np.exp(0.22 * r.standard_normal(len(ts))),
+               (0.35 + 0.65 * w) * r.uniform(0.4, 1, len(ts)), 0.0034 - 0.002 * w, r, 0.6)
     # the strand itself sings as it gets shorter
     nz = r.standard_normal(n) * (0.2 + 0.8 * u)
-    whizz = string_tv(nz, k * 150 * 6.5 ** (u ** 1.15), 0.10, 0.03, 3000)
-    air = tvf(r.standard_normal(n), lambda t, f: bell(f, k * 500 * 7 ** np.clip(t / d, 0, 1), 0.45))
-    x = zeros(1.0)
-    amp = (0.25 + 0.75 * u ** 0.8)
-    place(x, unit(g), 0, 0.75)
-    place(x, unit(whizz) * amp, 0, 0.42)
-    place(x, unit(air) * amp, 0, 0.20)
+    whizz = string_tv(nz, k * 140 * 5.5 ** (u ** 1.15), 0.10, 0.03, 2600)
+    air = tvf(r.standard_normal(n), lambda t, f: bell(f, k * 420 * 5.5 ** np.clip(t / d, 0, 1), 0.45))
+    x = zeros(0.95)
+    amp = 0.25 + 0.75 * u ** 0.8
+    place(x, unit(g), 0, 0.70)
+    place(x, unit(whizz) * amp, 0, 0.40)
+    place(x, unit(air) * amp, 0, 0.18)
+    t, gap = 0.0, 0.098                                                   # the rope beats: wup, wup, wup-wup-wup
+    while t < d - 0.02:
+        b = lp(noise(0.07, r), 620 * k) * hump(n_of(0.07), 0.3)
+        place(x, unit(hp(b, 160)) + 0.25 * np.sin(2 * np.pi * 125 * k * np.arange(len(b)) / SR) * hump(len(b), 0.3), t, 0.22 + 0.34 * t / d)
+        t += gap
+        gap *= 0.80
     x[n:n + 400] *= np.linspace(1, 0.4, 400)
+    tip = tvf(noise(0.05, r), lambda t, f: bell(f, k * 1500 * 1.7 ** (t / 0.05), 0.5))
+    place(x, unit(tip) * hump(len(tip), 0.35), d - 0.022, 0.26)
     m = [74, 76, 71][i]
     ni = n_of(0.35)
     e = np.zeros(ni)
-    e[:2500] = pick(SR / mtof(m), 2500, r, 3800, 0.3)
+    e[:2500] = pick(SR / mtof(m), 2500, r, 3200, 0.3)
     fl = string_tv(e, mtof(m) * 2 ** (curve([(0, -5), (0.05, 1.0), (0.12, 0), (0.35, 0)], ni) / 12), 0.35, 0.10)
-    place(x, unit(body(fl, "uke")), d - 0.015, 0.55)
-    place(x, unit(thump(120, 0.12, 0.07, 1.8, r, 0.4)), d - 0.01, 0.35)
+    place(x, unit(body(fl, "uke")), d - 0.015, 0.50)
+    place(x, unit(thump(112, 0.14, 0.08, 1.8, r, 0.4)), d - 0.01, 0.45)
     return room(x, "near", 0.35)
 
 

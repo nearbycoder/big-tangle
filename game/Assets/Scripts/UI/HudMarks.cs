@@ -19,7 +19,8 @@ namespace BigTangle
 
         readonly VisualElement sign;
         readonly Icon icon;
-        readonly Label far;
+        readonly Label far,
+            job;
         readonly Chip[] chips = new Chip[8];
         Vector3 at;
         bool on,
@@ -31,6 +32,9 @@ namespace BigTangle
         int metres = -1;
         Spring pop;
         string step = null;
+        float wide = 112;
+        Strap strap;
+        const float Near = 7;
 
         public HudMarks(VisualElement layer)
         {
@@ -61,18 +65,20 @@ namespace BigTangle
             }
             sign = Make(Root, "row", "center");
             sign.style.position = Position.Absolute;
-            sign.style.width = 112;
+            sign.style.justifyContent = Justify.FlexStart;
+            sign.style.paddingLeft = 9;
             sign.style.height = 46;
-            sign.style.left = -56;
             sign.style.top = -23;
             sign.style.paddingRight = 4;
             Moves(sign);
             sign.generateVisualContent += Draw;
             icon = new Icon("star", 32);
             sign.Add(icon);
+            job = Say(sign, 0, "t-price");
             far = Say(sign, 0, "t-price");
-            far.style.marginLeft = 6;
-            far.style.marginTop = 3;
+            job.style.marginLeft = far.style.marginLeft = 7;
+            job.style.marginTop = far.style.marginTop = 3;
+            far.style.opacity = 0.72f;
             Show(sign, false);
             pop.x = 1;
         }
@@ -91,10 +97,34 @@ namespace BigTangle
 
         public override void Fit()
         {
-            far.style.fontSize = HudFrame.Type(20);
+            far.style.fontSize = job.style.fontSize = HudFrame.Type(20);
+            sign.schedule.Execute(Measure);
             foreach (var c in chips)
                 c.far.style.fontSize = HudFrame.Type(16);
         }
+
+        /// <summary>The board is as wide as its words.</summary>
+        void Measure()
+        {
+            var w = Mathf.Round(far.layout.xMax + 14);
+            if (!(w > 60) || Mathf.Abs(w - wide) < 1)
+                return;
+            wide = w;
+            sign.style.width = w;
+            sign.style.left = -w / 2;
+            sign.MarkDirtyRepaint();
+        }
+
+        /// <summary>What there is to do there, in one word.</summary>
+        static string Job(string art, Strap s) =>
+            s != null ? (s.cut ? "Pull" : "Snip")
+            : art switch
+            {
+                "barn" => "Sell",
+                "truck" => "Buy",
+                "museum" => "Show",
+                _ => "",
+            };
 
         /// <summary>The part of the screen where nothing else lives: signs stay inside it.</summary>
         public static Rect Free
@@ -145,7 +175,8 @@ namespace BigTangle
 
         public override void Tick(float dt)
         {
-            var to = Live && !Hands.I.Carrying || Live && Guide.I.Target.HasValue ? Guide.I.Target : null;
+            var to = Live ? Guide.I.Target : null;
+            var s = Live ? Guide.I.Strap : null;
             if (to.HasValue)
             {
                 if (!on || (to.Value - at).sqrMagnitude > 36)
@@ -161,11 +192,17 @@ namespace BigTangle
                 else
                     at = Vector3.Lerp(at, to.Value, 1 - Mathf.Exp(-7 * dt));
                 on = true;
-                if (step != Guide.I.Step)
+                if (step != Guide.I.Step || s != strap)
                 {
                     step = Guide.I.Step;
+                    strap = s;
                     var c = Game.I.Chores.Now;
-                    icon.Art = Picture(step, c);
+                    icon.Art =
+                        s == null ? Picture(step, c)
+                        : s.cut ? "hand"
+                        : "shears";
+                    job.text = Job(icon.Art, s);
+                    Show(job, job.text != "");
                     icon.Tint = c?.marker switch
                     {
                         "hose" => Content.Of(Mat.Hose).color,
@@ -185,7 +222,9 @@ namespace BigTangle
                 var seen = Put(sign, at, Vector3.zero, out var p, out angle);
                 clamped = !seen;
                 want = d < 3 ? 0 : 1;
-                if (seen)
+                if (s != null) // its own mark shows the way as soon as it can be seen
+                    want = Hands.I.Target != null || d < Near && InView(at) ? 0 : 1;
+                else if (seen)
                     want *= Mathf.Lerp(0, 1, Mathf.InverseLerp(70, 130, (p - new Vector2(HudFrame.W, HudFrame.H) / 2).magnitude));
                 if (Behind(p))
                     want = 0;
@@ -195,6 +234,7 @@ namespace BigTangle
                     metres = m;
                     far.text = m + " m";
                 }
+                Measure();
                 var k = pop.Tick(dt, 1, 2.8f, 0.38f) * (1 + Mathf.Max(0, 0.12f * Mathf.Sin(age * 9) * (1 - age * 0.5f)));
                 Scale(sign, k, k);
                 if (Mathf.Abs(Mathf.DeltaAngle(angle, shownAngle)) > 1.5f)
@@ -209,6 +249,14 @@ namespace BigTangle
             Echoes(dt);
         }
 
+        /// <summary>On the screen, and not behind the furniture along its edges.</summary>
+        static bool InView(Vector3 world) =>
+            HudFrame.Project(world, out var p)
+            && p.x > HudFrame.W * 0.14f
+            && p.x < HudFrame.W * 0.86f
+            && p.y > HudFrame.H * 0.08f
+            && p.y < HudFrame.H * 0.86f;
+
         HudRun run;
         HudBanner banner;
 
@@ -217,7 +265,7 @@ namespace BigTangle
         {
             run ??= Hud.I.Part<HudRun>();
             banner ??= Hud.I.Part<HudBanner>();
-            var r = new Rect(p.x - 52, p.y - 20, 104, 46);
+            var r = new Rect(p.x - wide / 2, p.y - 20, wide, 46);
             return run?.Covers is { } a && a.Overlaps(r) || banner?.Covers is { } b && b.Overlaps(r);
         }
 
@@ -297,8 +345,8 @@ namespace BigTangle
         void Draw(MeshGenerationContext g)
         {
             var p = new Pen(g.painter2D, Vector2.zero);
-            const float w = 112,
-                h = 46;
+            float w = wide;
+            const float h = 46;
             var mid = new Vector2(w / 2, h / 2);
             var a = shownAngle * Mathf.Deg2Rad;
             var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));

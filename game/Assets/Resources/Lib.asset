@@ -301,6 +301,8 @@ MonoBehaviour:
   view: {fileID: 2100000, guid: b8a0990de12307ebcbbb7e52f55ee9c8, type: 2}
   yarn: {fileID: 2100000, guid: a9be6aa75147c67e49dd7be1164d9df9, type: 2}
   twine: {fileID: 2100000, guid: c33ef584b1a6d5915bf6b68bb46dfa3f, type: 2}
+  strand: {fileID: 2100000, guid: 5c688f3f1f9cd3b58be73fa9de62d518, type: 2}
+  chalk: {fileID: 2100000, guid: 7944adcea5cedba90be66d15ec2c031b, type: 2}
   loose: {fileID: 2100000, guid: 86b7808a1e1aefff2bcd51b8423aab81, type: 2}
   glow: {fileID: 2100000, guid: dce68152c851dd818a11ee4ff0f0d518, type: 2}
   fluff: {fileID: 2100000, guid: 2ea2389a547e1ccd3bab926d1b7427d6, type: 2}

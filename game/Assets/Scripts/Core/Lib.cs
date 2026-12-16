@@ -19,6 +19,8 @@ namespace BigTangle
             view,
             yarn,
             twine,
+            strand,
+            chalk,
             loose,
             glow,
             fluff,

@@ -10,11 +10,20 @@ namespace BigTangle
         public static Guide I { get; private set; }
 
         /// <summary>Where the marker points, or null.</summary>
-        public Vector3? Target { get; private set; }
+        public Vector3? Target => Strap == null ? spot : Hands.I.Target != null ? Hands.I.TargetAt : Hands.I.NextAt;
 
         /// <summary>The next small step, such as "Buy a Bow Rake from Hank ($48)".</summary>
         public string Step { get; private set; } = "";
-        float wait;
+
+        /// <summary>Straps are what the player needs now: for the chore, or because nothing else can be done without a rake.</summary>
+        public bool WantsStraps { get; private set; }
+
+        /// <summary>The strap the marker points at, or null when it points at something else.</summary>
+        public Strap Strap => atStraps ? Hands.I.Target ?? Hands.I.Next : null;
+        Vector3? spot;
+        float wait,
+            hello;
+        bool atStraps;
         List<Pocket> pockets;
         readonly Vector3[] ring = new Vector3[160];
 
@@ -33,16 +42,28 @@ namespace BigTangle
 
         void Update()
         {
-            if (!Game.Playing || (wait -= Time.deltaTime) > 0)
+            if (!Game.Playing)
                 return;
-            wait = 0.35f;
+            if ((wait -= Time.deltaTime) <= 0)
+            {
+                wait = 0.35f;
+                atStraps = false;
+                Think();
+                Coach();
+            }
+        }
+
+        void Think()
+        {
             var c = Game.I.Chores.Now;
-            Target = null;
-            Step = "";
-            if (c == null)
-                return;
             var e = Game.I.Econ;
             var s = Game.I.Save;
+            spot = null;
+            Step = "";
+            bool full = e.BasketCount >= e.BasketSize && e.Open("barn");
+            WantsStraps = !full && !Game.I.Finale && (c?.deed is Deed.Pull or Deed.Run || e.Tier("rake") == 0);
+            if (c == null)
+                return;
             bool sells = c.deed is Deed.SellBasket or Deed.SellBalls or Deed.SellValue;
             if (Hands.I.Carrying && Hands.I.carried.def != null && e.Open("gift"))
             {
@@ -71,11 +92,64 @@ namespace BigTangle
                     (s.money >= price ? "Buy: " : "Save up for: ") + item.name + ", $" + price.ToString("0") + ", at Hank's",
                     s.money >= price ? Town.I.Spot("hank") : null
                 );
-                if (Target == null)
-                    Target = e.BasketCount > e.BasketSize / 2 ? Town.I.Spot("barn") : null;
+                if (spot == null)
+                    spot = e.BasketCount > e.BasketSize / 2 ? Town.I.Spot("barn") : null;
+                atStraps = spot == null && WantsStraps;
                 return;
             }
-            Set(c.tip, Find(c.marker));
+            if (c.deed == Deed.SellBasket && WantsStraps && Loose.I.CountNear(Player.I.Eye, 12) < 8)
+            {
+                Set("The basket isn't full yet. Snip and pull some more", Ball.Centre);
+                atStraps = true;
+                return;
+            }
+            atStraps = c.deed is Deed.Pull or Deed.Run;
+            Set(c.id == "pull" && s.choreProgress < 2 ? Lesson(s.choreProgress < 1) : c.tip, Find(c.marker));
+        }
+
+        /// <summary>The first two straps, one step at a time, in the words on the list.</summary>
+        static string Lesson(bool first)
+        {
+            var h = Hands.I;
+            if (h.Target == null)
+                return first ? "Walk up to the marked strap." : "There's the next one. Same again.";
+            return h.Target.cut ? "It's loose. Pull it off" + With("take")
+                : h.Target.begun ? "Keep going till it goes slack."
+                : "Snip the marked strap" + With("cut");
+        }
+
+        /// <summary>": left click" on a mouse, ": RT" on a pad. On a phone the button has the same name as the job.</summary>
+        static string With(string action) =>
+            Controls.Device switch
+            {
+                Device.Touch => ".",
+                Device.Keys => ": " + Controls.Name(action).ToLowerInvariant() + ".",
+                _ => ": " + Controls.Name(action) + ".",
+            };
+
+        /// <summary>What Dot says during the first strap, each line when it is of use.</summary>
+        void Coach()
+        {
+            if (Game.I.Chores.Now is not { id: "pull" } || Game.I.Save.stats.straps > 1)
+                return;
+            hello += 0.35f;
+            if (Game.I.Save.stats.straps == 1)
+                Now("firstoff");
+            else if (Hands.I.Slack != null)
+                Now("cutready");
+            else if (Hands.I.Target != null && hello > 2)
+                Now("twine");
+            else if (hello > 14)
+                Now("walkup");
+        }
+
+        /// <summary>Says it at once, whatever she was saying: a lesson that comes late is about something else.</summary>
+        static void Now(string key)
+        {
+            if (Game.I.Save.barked.Contains(key))
+                return;
+            Hud.I?.Part<HudTalk>()?.Hush();
+            Game.Bark(key);
         }
 
         static Vector3? Tip => Chute.I ? Chute.At + Vector3.up : Town.I.Spot("barn");
@@ -83,7 +157,7 @@ namespace BigTangle
         void Set(string step, Vector3? at)
         {
             Step = step;
-            Target = at;
+            spot = at;
         }
 
         bool Has(ChoreDef c)
@@ -111,7 +185,7 @@ namespace BigTangle
             switch (marker)
             {
                 case "ball":
-                    return NearestStrap() ?? Ball.Centre;
+                    return Ball.Centre;
                 case "top":
                     return Ball.Centre + Vector3.up * 9.6f;
                 case "middle":
@@ -139,31 +213,6 @@ namespace BigTangle
                 default:
                     return Town.I.Spot(marker);
             }
-        }
-
-        Vector3? NearestStrap()
-        {
-            var eye = Player.I.Eye;
-            Vector3? best = null;
-            float bd = 1e9f;
-            bool run = Game.I.Chores.Now?.deed is Deed.Pull or Deed.Run;
-            if (!run)
-                return null;
-            foreach (var s in Ball.I.straps.All)
-            {
-                if (!s.on)
-                    continue;
-                var p = (Vector3)(s.at * 9) + Ball.Centre;
-                if (p.y > 4.5f && !Player.I.BootsOn)
-                    continue;
-                var d = (p - eye).sqrMagnitude;
-                if (d < bd)
-                {
-                    bd = d;
-                    best = p;
-                }
-            }
-            return best;
         }
 
         /// <summary>A place where a material shows, close to the player, or the deepest hole that leads there.</summary>
