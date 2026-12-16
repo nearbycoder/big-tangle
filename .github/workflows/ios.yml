@@ -1,5 +1,5 @@
 # Unity writes the Xcode project on any computer, but only a Mac can compile it. This takes the project from a release and adds the app to it.
-#   gh workflow run ios.yml -f tag=v1.0.0
+#   gh workflow run ios.yml -f tag=v1.1.0
 name: iOS app
 on:
   workflow_dispatch:

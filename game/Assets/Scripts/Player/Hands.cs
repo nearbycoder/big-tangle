@@ -28,11 +28,7 @@ namespace BigTangle
 
         sealed class Tool
         {
-            public Mesh balls;
-            public int[] ballOf;
-            public Color32[] dye,
-                bare;
-            public int painted = -1;
+            public Heap heap; // what lies in a basket
             public GameObject go;
             public Transform a,
                 b,
@@ -383,6 +379,7 @@ namespace BigTangle
             float power = 1 + E.Tier("rake") + E.Tier("shears") * 0.5f;
             if (prey != null && Before(prey))
             {
+                biting = null;
                 prey.Hit(power, P.Eye);
                 catchPop = 0.3f;
                 return;
@@ -484,7 +481,7 @@ namespace BigTangle
                 return;
             }
             int room = E.BasketSize - E.BasketCount;
-            if (Loose.I.CountNear(P.Eye, E.GatherReach + 0.5f) > 0 || gatherFor > 0)
+            if (room > 0 && Loose.I.CountNear(P.Eye, E.GatherReach + 0.5f) > 0 || gatherFor > 0)
             {
                 if (swing < 0 && !Hauls)
                 {
@@ -495,11 +492,7 @@ namespace BigTangle
             if (room <= 0)
             {
                 if (Controls.TakeDown)
-                {
-                    Sfx.Play("deny", null, 0.4f);
-                    Bus.Note(E.Open("barn") ? "The basket is full. Sell it at the Yarn Barn" : "The basket is full. Keep pulling straps, then the barn opens");
-                    Game.Bark(Full);
-                }
+                    Refuse();
                 return;
             }
             if (Loose.I.Gather(P.Eye, P.Look, E.GatherReach, room, 3) > 0)
@@ -520,10 +513,7 @@ namespace BigTangle
             pullWait = 0.15f;
             gaveWait = 0; // the loose one is off, the next click is meant
             float time = Learning ? 0.62f : 0.5f; // the first ones a little slower, there is something to see
-            clearing =
-                Learning ? time
-                : S.stats.straps < 12 ? 0.36f
-                : 0.16f;
+            clearing = 0.15f; // until it has left its place
             lean = 1;
             RunSteps = RunLeft > 0 ? RunSteps + 1 : 1;
             RunLeft = E.RunTime;
@@ -577,6 +567,8 @@ namespace BigTangle
             if (n <= 0)
                 return;
             S.basket[(int)a.mat] += n;
+            if (a.mat == Mat.Twine)
+                Remember(a.kind, n);
             S.stats.balls += n;
             catchPop = tubPop = 1;
             float full = E.BasketCount / (float)E.BasketSize;
@@ -586,10 +578,22 @@ namespace BigTangle
             if (E.BasketCount >= E.BasketSize)
             {
                 Sfx.Play("basket_full");
-                Bus.Note("Basket full: $" + E.BasketValue.ToString("0.00"));
-                if (S.stats.baskets < 3)
-                    Game.Bark(Full);
+                tellFull = S.stats.baskets < 3;
             }
+        }
+
+        /// <summary>Dot has something to say about the full basket, as soon as her panel does not hide it.</summary>
+        bool tellFull;
+
+        /// <summary>Goes up by one whenever somebody tries to put yarn into a full basket.</summary>
+        public int Refusals { get; private set; }
+
+        /// <summary>Nothing more goes into the basket.</summary>
+        public void Refuse()
+        {
+            Sfx.Play("deny", null, 0.4f);
+            Refusals++; // the stamp on the jar says why
+            Game.Bark(Full);
         }
 
         /// <summary>Nobody is sent to a barn that is still locked.</summary>
@@ -821,80 +825,6 @@ namespace BigTangle
             now.go.SetActive(!Game.HideHands);
             if (carried != null)
                 carried.Held(P.Cam.transform, pos - now.home, dt);
-        }
-
-        /// <summary>The balls in the basket have the colours of what was gathered. Each ball of the mesh is an island of its own.</summary>
-        void Dye(Tool t)
-        {
-            int key = 17;
-            foreach (var n in S.basket)
-                key = key * 31 + n;
-            if (key == t.painted)
-                return;
-            t.painted = key;
-            if (t.balls == null)
-            {
-                var f = t.fill.GetComponentInChildren<MeshFilter>(true);
-                if (!f)
-                    return;
-                t.balls = f.mesh;
-                var v = t.balls.vertices;
-                var tri = t.balls.triangles;
-                var root = new int[v.Length];
-                for (int i = 0; i < root.Length; i++)
-                    root[i] = i;
-                int Find(int i)
-                {
-                    while (root[i] != i)
-                        i = root[i] = root[root[i]];
-                    return i;
-                }
-                var same = new Dictionary<Vector3Int, int>();
-                for (int i = 0; i < v.Length; i++)
-                {
-                    var k = Vector3Int.RoundToInt(v[i] * 4000);
-                    if (same.TryGetValue(k, out var j))
-                        root[Find(i)] = Find(j);
-                    else
-                        same[k] = i;
-                }
-                for (int i = 0; i < tri.Length; i += 3)
-                {
-                    root[Find(tri[i + 1])] = Find(tri[i]);
-                    root[Find(tri[i + 2])] = Find(tri[i]);
-                }
-                var names = new Dictionary<int, int>();
-                t.ballOf = new int[v.Length];
-                for (int i = 0; i < v.Length; i++)
-                {
-                    var r = Find(i);
-                    if (!names.TryGetValue(r, out var n))
-                        names[r] = n = names.Count;
-                    t.ballOf[i] = n;
-                }
-                t.bare = t.balls.colors32;
-                t.dye = new Color32[v.Length];
-            }
-            int all = Mathf.Max(1, E.BasketCount),
-                count = 0;
-            foreach (var b in t.ballOf)
-                count = Mathf.Max(count, b + 1);
-            var paint = new Color32[count];
-            for (int b = 0; b < count; b++)
-            {
-                int at = (int)((b * 0.618034f % 1f) * all);
-                int m = 0;
-                while (m < 9 && (at -= S.basket[m]) >= 0)
-                    m++;
-                paint[b] = Loose.ColorOf((Mat)m, b);
-            }
-            for (int i = 0; i < t.dye.Length; i++)
-            {
-                var c = paint[t.ballOf[i]];
-                c.a = t.bare[i].a;
-                t.dye[i] = c;
-            }
-            t.balls.colors32 = t.dye;
         }
 
         /// <summary>For pictures: shows this tool, whatever the crosshair is on, as far into its swing as asked.</summary>

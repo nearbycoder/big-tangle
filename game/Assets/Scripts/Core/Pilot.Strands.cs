@@ -23,6 +23,8 @@ namespace BigTangle
                 var one = kind;
                 All["strands_kind" + one] = p => p.StrandsKind("kind" + one, one, 9.5f, 1.15f, 0);
             }
+            All["strands_gpu"] = p => p.StrandsGpu();
+            All["strands_balls"] = p => p.StrandsBalls();
             All["strands_ends"] = p => p.StrandsEnds();
             All["strands_signs"] = p => p.StrandsSigns();
             All["strands_state"] = p => p.StrandsState();
@@ -165,6 +167,7 @@ namespace BigTangle
             Game.Hush = true;
             Smooth();
             Hour(hour);
+            S.stats.straps = 9; // no lesson, or only the first strap would do
             bool first = true;
             for (int i = 0; i < 2; i++)
             {
@@ -241,6 +244,49 @@ namespace BigTangle
                 }
                 Give();
             }
+            Game.Hush = false;
+        }
+
+        /// <summary>What the straps become: little balls in a row, in a heap, from a hand's breadth to across the yard, by day and by night.</summary>
+        IEnumerator StrandsBalls()
+        {
+            yield return Fresh();
+            Game.Hush = true;
+            Smooth();
+            var mid = new Vector3(0, 0.16f, -16);
+            for (int k = 0; k < 6; k++)
+            {
+                int i = k;
+                Loose.I.Spawn(Ball.I.straps.All.Find(s => s.kind == i), mid + new Vector3(i * 0.36f - 0.9f, 0, 0), Vector3.zero, false);
+                Loose.I.Spawn(Mat.Wool, mid + new Vector3(i * 0.36f - 0.9f, 0, 0.4f), Vector3.zero);
+            }
+            for (int i = 2; i < 10; i++)
+                Loose.I.Spawn((Mat)i, mid + new Vector3(i * 0.36f - 2, 0, 0.8f), Vector3.zero);
+            for (int k = 0; k < 90; k++)
+            {
+                int i = k;
+                Loose.I.Spawn(
+                    Ball.I.straps.All.Find(s => s.kind == i % 6),
+                    mid + new Vector3(Random.Range(-1.2f, 1.2f), 0.3f + i * 0.02f, 2.2f + Random.Range(-0.6f, 0.6f)),
+                    Vector3.zero,
+                    false
+                );
+            }
+            yield return Wait(2.5f);
+            foreach (var hour in new[] { 9.5f, 18.3f, 22f })
+            {
+                Hour(hour);
+                Film(mid + new Vector3(0, 0.75f, -1.1f), mid + new Vector3(0, 0, 0.3f), 60);
+                yield return Wait(0.3f);
+                yield return Shot($"st_balls_{hour:00}_near", false);
+                Film(mid + new Vector3(0.2f, 0.4f, -0.6f), mid, 40);
+                yield return Wait(0.1f);
+                yield return Shot($"st_balls_{hour:00}_nose", false);
+                Film(mid + new Vector3(0, 1.7f, -5), mid + new Vector3(0, 0, 1), 60);
+                yield return Wait(0.1f);
+                yield return Shot($"st_balls_{hour:00}_far", false);
+            }
+            Give();
             Game.Hush = false;
         }
 
@@ -553,6 +599,59 @@ namespace BigTangle
                 if (i % 10 == 0 && i / 10 < near.Count)
                     Ball.I.straps.Pull(near[i / 10], P.Eye - Ball.Centre, 0.5f);
             });
+        }
+
+        /// <summary>What a picture costs the graphics chip, from where the player works and with the nose at the twine: only ribbons, strands the cheap way, as in the game, all of them the dear way.</summary>
+        IEnumerator StrandsGpu()
+        {
+            yield return Fresh();
+            Game.Hush = true;
+            Hour(10);
+            var one = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            foreach (bool nose in new[] { false, true })
+            {
+                yield return WalkUp(0, 2.8f, 6);
+                if (nose)
+                    Film(P.Eye + P.Look * 0.55f, P.Eye + P.Look * 3, 67);
+                yield return Wait(0.5f);
+                foreach (var (w, h) in new[] { (1600, 900), (3200, 1800) })
+                {
+                    var big = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
+                    var line = "";
+                    foreach (
+                        var (what, flat, deep) in new[] { ("ribbons", true, 0), ("none dear", false, 0), ("as played", false, -1), ("all dear", false, 99) }
+                    )
+                    {
+                        (StrapStage.Flat, StrapStage.Deep) = (flat, deep);
+                        cam.targetTexture = big;
+                        yield return Wait(0.7f);
+                        double best = 99;
+                        for (int go = 0; go < 4; go++)
+                        {
+                            var watch = System.Diagnostics.Stopwatch.StartNew();
+                            for (int i = 0; i < 24; i++)
+                            {
+                                cam.Render();
+                                if (i % 4 != 3)
+                                    continue;
+                                RenderTexture.active = big;
+                                one.ReadPixels(new Rect(0, 0, 1, 1), 0, 0); // waits for the chip
+                                RenderTexture.active = null;
+                            }
+                            best = System.Math.Min(best, watch.Elapsed.TotalMilliseconds / 24);
+                        }
+                        line += $" {what} {best:0.00},";
+                    }
+                    (StrapStage.Flat, StrapStage.Deep) = (false, -1);
+                    cam.targetTexture = view;
+                    Log($"gpu {(nose ? "nose at it" : "standing")} {w}x{h}, ms:{line}");
+                    big.Release();
+                    Destroy(big);
+                }
+                Give();
+            }
+            Destroy(one);
+            Game.Hush = false;
         }
 
         /// <summary>The signs while somebody works: the old line has to be gone, and the new one there, at once, and no line may stay around a strap that is coming off.</summary>

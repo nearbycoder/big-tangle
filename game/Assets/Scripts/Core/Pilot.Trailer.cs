@@ -104,7 +104,9 @@ namespace BigTangle
         {
             yield return Scene(10, 0.1f);
             Job("pull", 0, 1, 3);
+            S.stats.straps = 3; // not the first strap, which is always the marked one
             P.Place(new Vector3(0, 0, -9.7f), 0);
+            yield return Gaze(Ball.Centre - Vector3.forward * 9, 1.5f, 7); // to where somebody stands who walked up to it
             var front = Ball
                 .I.straps.All.Where(s => s.on && At(s).y < 5.2f && At(s).y > 1.2f && s.at.z < -0.3f && Mathf.Abs(s.at.x) < 0.75f)
                 .OrderBy(s => s.at.x)

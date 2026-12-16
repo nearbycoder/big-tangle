@@ -5,6 +5,7 @@ namespace BigTangle
     /// <summary>
     /// The end of a pull: the free hand comes back with the basket and holds it under the ball of twine that winds itself up there. The ball bursts, and the little ones drop
     /// in. The shears stay in the other hand, so the next strap does not have to wait. Whoever pulls one after the other has no hand free for it: then they just fly in.
+    /// It never hides the strap that comes next.
     /// </summary>
     public sealed partial class Hands
     {
@@ -18,6 +19,9 @@ namespace BigTangle
         /// <summary>The basket is held out with the left hand.</summary>
         bool Catching => tubUp > 0.02f;
 
+        /// <summary>The last strap is in the basket, and that is down again: the lower left corner is free for somebody who talks.</summary>
+        public bool Settled => !Catching && inAir == 0 && Ball.I.Winding <= 0 && clearing <= 0 && !(left?.Busy ?? false);
+
         /// <summary>Not a moment for anything else that needs a hand.</summary>
         bool Hauls => left != null && (left.Busy || right.Busy) || inAir > 0 || Ball.I.Winding > 0;
 
@@ -26,33 +30,26 @@ namespace BigTangle
         {
             int was = inAir;
             inAir = Loose.I.Claim(E.BasketSize - E.BasketCount);
-            if (was > 0 && inAir == 0)
+            if (was > 0 && inAir == 0 && tubUp > 0.5f)
                 tubStay = 0.16f; // a blink, to see what is in it
         }
 
         void Tub(float dt)
         {
             tubStay -= dt;
+            if (tellFull && Settled)
+            {
+                tellFull = false;
+                if (E.BasketCount >= E.BasketSize)
+                    Game.Bark(Full);
+            }
             tubPop = Mathf.MoveTowards(tubPop, 0, dt * 7);
             bool free = now != null && now.name.StartsWith("shears") && !left.Busy && !right.Busy && swing < 0 && !Controls.Cut && !again && Game.Playing,
-                want = free && (Ball.I.Winding > 0.6f && E.BasketCount < E.BasketSize || inAir > 0 || tubStay > 0);
+                want = free && !(Whole != null && BehindTub(TargetAt)) && ((Ball.I.Winding > 0.6f || inAir > 0) && E.BasketCount < E.BasketSize || tubStay > 0); // a full one stays where it is
             Spring(ref tubUp, ref tubV, want ? 1 : 0, want ? 26 : 20, 0.8f, dt);
             bool show = tubUp > 0.02f && !Game.HideHands;
-            if (show && (tub == null || tub.name != Basket))
-            {
-                if (tub != null)
-                    Destroy(tub.go);
-                tub = Build(Basket);
-                var other = Lib.Part(tub.go.transform, "hand_r");
-                if (other)
-                {
-                    other.SetParent(null, false); // it holds the shears
-                    Destroy(other.gameObject);
-                }
-                Sleeve.Dress(tub.go.transform);
-            }
-            if (tub == null)
-                return;
+            if (tub.name != Basket)
+                Weave();
             if (tub.go.activeSelf != show)
                 tub.go.SetActive(show);
             if (!show)
@@ -64,14 +61,20 @@ namespace BigTangle
             Fill(tub, E.BasketCount / (float)Mathf.Max(1, E.BasketSize), tubPop);
         }
 
-        /// <summary>How full a basket looks, and with what.</summary>
-        void Fill(Tool t, float full, float pop)
+        /// <summary>Makes the basket for the left hand, and the twine in it.</summary>
+        void Weave()
         {
-            if (!t.fill)
-                return;
-            t.fill.gameObject.SetActive(full > 0.01f);
-            t.fill.localScale = new Vector3(1, Mathf.Lerp(0.12f, 1, full) * (1 + pop * 0.05f), 1);
-            Dye(t);
+            if (tub != null)
+                Destroy(tub.go);
+            tub = Build(Basket);
+            var other = Lib.Part(tub.go.transform, "hand_r");
+            if (other)
+            {
+                other.SetParent(null, false); // it holds the shears
+                Destroy(other.gameObject);
+            }
+            Sleeve.Dress(tub.go.transform);
+            Pile(tub);
         }
     }
 }

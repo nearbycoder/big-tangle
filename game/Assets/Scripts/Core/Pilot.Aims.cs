@@ -129,6 +129,7 @@ namespace BigTangle
             }
             Idle();
             Check(Gap > 0.5f, $"and out again: {Gap:0.00}");
+            yield return RakedHole();
             // gathering under the ball
             yield return WalkUp(90, 3.4f);
             for (int i = 0; i < 12; i++)
@@ -140,6 +141,64 @@ namespace BigTangle
             Game.Hush = false;
         }
 
+        /// <summary>A hole that was dug with the first rake, as narrow as it gets, lets the player in too, whatever he looks at, also half a step beside its middle.</summary>
+        IEnumerator RakedHole()
+        {
+            const float angle = 115;
+            var turn = Quaternion.Euler(0, angle, 0);
+            yield return WalkUp(angle, 3.4f);
+            Hour(9);
+            S.stats.straps = 20;
+            foreach (var s in Ball.I.straps.All)
+                if (Quaternion.Inverse(turn) * (Vector3)s.at is { z: < -0.4f, y: > -0.95f and < -0.45f, x: > -0.17f and < 0.17f })
+                {
+                    s.on = false;
+                    Ball.I.straps.Touch(s);
+                }
+            S.items.Add("rake_1");
+            float depth = 0;
+            for (float t = 0; t < 40 && depth < 2.6f; t += Time.deltaTime)
+            {
+                // up and down over the mouth of it, always at what is nearest
+                Face(turn * new Vector3(Mathf.Sin(t * 1.7f) * 0.35f, 1.35f + Mathf.Sin(t * 2.6f) * 0.75f, -5), 6);
+                Controls.Bot.cut = true;
+                Controls.Bot.move = Vector2.zero;
+                S.tension = 0;
+                if (Ball.I.Raycast(turn * new Vector3(0, 1.6f, -9), turn * Vector3.forward, 9, out var far))
+                    depth = Ball.I.Depth(far.point);
+                if (Hands.I.HasSeen && Hands.I.Seen.dist > 2.6f)
+                    Controls.Bot.move = new Vector2(0, 0.5f);
+                yield return null;
+            }
+            Idle();
+            S.items.Remove("rake_1");
+            Hour(10);
+            yield return Shot("aims_raked");
+            var deep = "";
+            int inside = 0,
+                tries = 0;
+            foreach (var beside in new[] { 0f, 0.4f, -0.4f })
+            foreach (var up in new[] { -30f, -15f, 0f, 6f, 20f })
+            {
+                Idle();
+                P.Place(turn * new Vector3(beside, 0, -13), angle);
+                P.Pitch = -up;
+                yield return Wait(0.3f);
+                for (float t = 0; t < 3.4f; t += Time.deltaTime)
+                {
+                    Controls.Bot.move = Vector2.up;
+                    yield return null;
+                }
+                Idle();
+                var d = Ball.I.Depth(P.Eye);
+                tries++;
+                if (d > 0.1f)
+                    inside++;
+                deep += $" {d:0.0}";
+            }
+            Check(inside == tries, $"walks into a hole that was raked {depth:0.0} m deep, {inside} of {tries} times:{deep}");
+        }
+
         /// <summary>Forty places around the ball from where a person stands: is there a target, and does it hold still while the view turns?</summary>
         IEnumerator AimsLook()
         {
@@ -148,6 +207,7 @@ namespace BigTangle
                 yield return Fresh();
                 Game.Hush = true;
                 Hour(10);
+                S.stats.straps = 3; // the first one has rules of its own, see MixLesson
                 if (kit != "")
                     S.items.Add(kit);
                 var g = new System.Random(7);
@@ -229,6 +289,41 @@ namespace BigTangle
                 }
                 yield return Shot("aims_boots_" + all);
             }
+            // a strap that gives way stays the target, also far from the crosshair
+            int cut = 0,
+                kept = 0;
+            foreach (var dir in new[] { new Vector3(0, 0.3f, -1), new Vector3(0.3f, 1, -0.3f), new Vector3(1, 0.5f, 0.4f), new Vector3(-1, 0.2f, 0.2f) })
+            {
+                yield return Climb(dir.normalized, 18);
+                for (int i = 0; i < 6; i++)
+                {
+                    yield return Turn(60, 0, 0.3f);
+                    P.Pitch = i % 2 == 0 ? 25 : 50;
+                    yield return Wait(0.4f);
+                    if (Hands.I.Target is not { cut: false } s)
+                        continue;
+                    var off = Vector2.right * (i % 3 * 14); // looks beside it
+                    yield return Turn(off.x, 0, 0.2f);
+                    for (int k = 0; k < 6 && !s.cut && Hands.I.Target == s; k++)
+                        yield return Press(true, 0.42f);
+                    if (!s.cut)
+                        continue;
+                    cut++;
+                    bool same = true;
+                    for (float t = 0; t < 1.2f; t += Time.deltaTime)
+                    {
+                        same &= Hands.I.Target == s;
+                        yield return null;
+                    }
+                    if (!same)
+                        Log($"lost {s.id}, target {Hands.I.Target?.id}, {(Hands.I.HasSeen ? Hands.I.Seen.mat : Mat.None)}");
+                    yield return Press(false, 0.1f);
+                    yield return Wait(0.3f);
+                    if (same && !s.on)
+                        kept++;
+                }
+            }
+            Check(cut > 10 && kept == cut, $"and {kept} of {cut} straps stayed the target when they gave way, and came off");
             Check(there > all * 0.85f && far == 0, $"with boots: a target {there} of {all} times, bad advice {far}");
             Game.Hush = false;
         }

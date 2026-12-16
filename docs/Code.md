@@ -13,6 +13,12 @@ game/Assets/Editor/    Setup (settings, library, scene), Imports, Build, PlayTes
 art/  audio/           Blender and Python sources of every model and sound
 ```
 
+## A strap, from marked to basket
+* `Ball/Straps.cs` knows where every strap lies, how it was hurt and which one is marked. `Ball/Lay.cs` is the table of twines: strands, twist, colours. Straps that cross are of different twines.
+* From afar all straps are flat ribbons with strands drawn on them (`Ball/Ribbons.cs`, `Twine.shader`). `Ball/StrapStage.cs` picks the near ones, and those become real strands (`StrapView.cs`, the Burst job in `Strands.cs`, `Strand.shader`, the frayed ends in `Fray.shader`). Both looks read the same table and `Rope.hlsl`, so the change does not show.
+* A strand's shape is a formula of time, never a simulation: bitten ends, halves that hang, the pull that winds up into a ball (`Clew.shader`). `Ball.Snip` wears a strap down, `Ball.Pull` takes it off, `Ball/Loose.cs` has the little balls that come out.
+* `Player/Hands.Target.cs` decides the one strap that buttons work on, and everything that points at it asks there: the chalk line (`Ball/Outline.cs`), the ring and the hand (`UI/HudAim.cs`), Dot's lessons (`Core/Guide.cs`). What is marked is what gets cut. The shears, the pulling glove and the catching basket are `Hands.Shears.cs`, `Hands.Yank.cs` and `Hands.Catch.cs`.
+
 ## Conventions
 * Metres. The ball's centre is `Ball.Centre` (0, 8.4, 0), radius 9. +Z is north, the road is at z = -49.5. Nobody can walk farther than 54 m from the middle.
 * Models: the front is +Z in Unity. A point (x, y, z) in a Blender model file is **(-x, z, -y)** in the model's Unity space. Parts are child transforms with their pivot where they turn: `Lib.Part(root, "needle")`. A turn around Blender Z is a turn around Unity Y, Blender X stays X (mirrored sign), Blender Y becomes Z.
@@ -29,4 +35,4 @@ art/  audio/           Blender and Python sources of every model and sound
 * Style: formatted with CSharpier (`game/.csharpierrc.json`), a doc comment on every class and every public member that is not obvious, no regions, no TODOs, no dead code.
 
 ## Testing without a window
-`tools/unity.sh BigTangle.EditorTools.Setup.Run` compiles, rebuilds the library and the scene. `tools/play.sh look,holes` enters play mode, lets the pilot run scenarios and writes pictures to `build/shots`. Scenarios live in `Core/Pilot.*.cs` (a partial class): register with `All["name"] = p => p.Method()` and use `Fresh()`, `Film(from, at)`, `Shot("name")`, `Hour(18)`, `Wait(seconds)`, `Check(ok, "what")`, `Controls.Bot` to press buttons.
+`tools/unity.sh BigTangle.EditorTools.Setup.Run` compiles, rebuilds the library and the scene. `tools/play.sh look,holes` enters play mode, lets the pilot run scenarios and writes pictures to `build/shots`. Scenarios live in `Core/Pilot.*.cs` (a partial class): register with `All["name"] = p => p.Method()` and use `Fresh()`, `Film(from, at)`, `Shot("name")`, `Hour(18)`, `Wait(seconds)`, `Check(ok, "what")`, `Controls.Bot` to press buttons. Cutting has its own: `snips` (pictures of every step), `aims*` (what gets marked), `strands*` (how it looks), `shears*` (the hands), `mix*` (all of it, the way a newcomer meets it).

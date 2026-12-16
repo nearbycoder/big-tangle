@@ -220,7 +220,7 @@ namespace BigTangle
             if (on)
             {
                 var d = (at - Player.I.Eye).magnitude;
-                var seen = Put(sign, at, Vector3.zero, out var p, out angle);
+                var seen = Put(sign, at, s != null ? Around : 9999, out var p, out angle);
                 clamped = !seen;
                 want = d < 3 ? 0 : 1;
                 if (s != null) // its own mark shows the way as soon as it can be seen
@@ -266,10 +266,13 @@ namespace BigTangle
             return run?.Covers is { } a && a.Overlaps(r) || banner?.Covers is { } b && b.Overlaps(r);
         }
 
-        /// <summary>Moves an element over a point of the world, or to the edge of the free area. angle: where it points, 90 = down.</summary>
-        static bool Put(VisualElement v, Vector3 world, Vector3 lift, out Vector2 p, out float angle)
+        /// <summary>A strap that is not in the picture is pointed at from here, close to the crosshair: that is where everybody looks.</summary>
+        const float Around = 200;
+
+        /// <summary>Moves an element over a point of the world, or to the edge of the free area, but not farther from the middle than far. angle: where it points, 90 = down.</summary>
+        static bool Put(VisualElement v, Vector3 world, float far, out Vector2 p, out float angle)
         {
-            var front = HudFrame.Project(world + lift, out p);
+            var front = HudFrame.Project(world, out p);
             var f = Free;
             var mid = new Vector2(HudFrame.W, HudFrame.H) / 2;
             float bob = Mathf.Sin(Time.unscaledTime * 3.1f);
@@ -291,7 +294,7 @@ namespace BigTangle
                 ty = dir.y > 0 ? (f.yMax - mid.y) / dir.y
                 : dir.y < 0 ? (f.yMin - mid.y) / dir.y
                 : 1e9f;
-            p = mid + dir * Mathf.Min(tx, ty);
+            p = mid + dir * Mathf.Min(far, Mathf.Min(tx, ty));
             angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
             var q = p + dir * (bob * 5);
             v.style.translate = new Translate(q.x, q.y);

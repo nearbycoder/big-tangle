@@ -167,7 +167,8 @@ namespace BigTangle
                 if (c.on)
                     up++;
             gap -= dt;
-            if (queue.Count > 0 && up < room && gap <= 0)
+            bool hush = S.stats.straps < Hands.Lessons && (Ball.I.Winding > 0 || Hands.I.Clearing); // there is something better to see
+            if (queue.Count > 0 && up < room && gap <= 0 && !hush)
             {
                 gap = 0.35f;
                 foreach (var c in cards)

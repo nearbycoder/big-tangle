@@ -55,8 +55,9 @@ namespace BigTangle
         static bool padSprint;
         public static bool TouchScreen => Application.isMobilePlatform || UnityEngine.InputSystem.Touchscreen.current != null && Device == Device.Touch;
 
+        /// <summary>As if nobody had touched anything yet.</summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Reset()
+        public static void Reset()
         {
             Touch = Bot = was = default;
             BotOn = false;

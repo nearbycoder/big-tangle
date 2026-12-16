@@ -323,11 +323,30 @@ namespace BigTangle
                 if (disc < 0)
                     return 0;
             }
+            if (Way(eye, dir))
+                return 0;
             var p = eye - dir * (b + Mathf.Sqrt(disc));
             var side = Vector3.Cross(Vector3.up, p).normalized * 0.3f;
             var up = Vector3.Cross(p, side).normalized * 0.3f;
             float n = On(p) * 2 + On(p + side) + On(p - side) + On(p + up) + On(p - up);
             return Mathf.Min(ground ? 0.5f : 1, Mathf.InverseLerp(1.5f, 4.5f, n));
+        }
+
+        /// <summary>Is there a hole before the head, wherever it looks? Who walks a hand's width beside its middle gets in too.</summary>
+        static bool Way(Vector3 eye, Vector3 dir)
+        {
+            var side = Vector3.Cross(Vector3.up, dir) * 0.35f;
+            float gap = eye.magnitude - 8.95f;
+            for (int lane = 0; lane < 3; lane++)
+            {
+                var from = eye + Ball.Centre + side * (lane == 2 ? -1 : lane);
+                bool free = Ball.I.Depth(from + dir * (gap + 1.7f)) > 0.6f; // past the ball is no way in
+                for (int k = 0; k < 4 && free; k++)
+                    free = Ball.I.Solid(from + dir * (gap + 0.5f + 0.4f * k), out _) < -0.05f;
+                if (free)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>Yarn that lies deeper than this was dug out by somebody.</summary>

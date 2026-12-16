@@ -146,8 +146,7 @@ namespace BigTangle
                     Show(stamp, false);
                     wag.v = -60;
                     Sfx.Play("page", null, 0.5f);
-                    if (Guide.I.Step == "")
-                        SetHint(now.tip);
+                    SetHint(Guide.I.Step == "" ? now.tip : Guide.I.Step);
                     break;
                 case Step.In:
                     if (t >= 0.5f)
@@ -166,6 +165,7 @@ namespace BigTangle
                             Sfx.Play("chore_done", null, 0.9f);
                             struck = false;
                             Show(stamp, true);
+                            SetHint("Crossed off the list.");
                         }
                     }
                     break;
@@ -180,7 +180,7 @@ namespace BigTangle
                         Hud.Confetti(new Vector2(r.center.x, r.center.y), 34);
                         Sfx.Play("pin", null, 0.5f, 0.6f);
                     }
-                    if (t >= 1.9f)
+                    if (t >= 1.9f && (now != null || Game.I.Chores.AllDone) || t >= 5) // it hangs there until the next one is ready
                     {
                         step = Step.Out;
                         t = 0;

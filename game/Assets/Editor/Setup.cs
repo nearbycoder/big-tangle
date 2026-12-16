@@ -19,7 +19,7 @@ namespace BigTangle.EditorTools
         public const string Company = "Nearbycoder",
             Product = "Big Tangle",
             Id = "com.nearbycoder.bigtangle",
-            Version = "1.0.0";
+            Version = "1.1.0";
         const string Dir = "Assets/Settings/",
             Main = "Assets/Main.unity";
         static readonly string[] Levels = { "Low", "Medium", "High" };
@@ -78,11 +78,11 @@ namespace BigTangle.EditorTools
 
         static void Phones()
         {
-            PlayerSettings.Android.bundleVersionCode = 1;
+            PlayerSettings.Android.bundleVersionCode = 2;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.renderOutsideSafeArea = true;
             PlayerSettings.Android.startInFullscreen = true;
-            PlayerSettings.iOS.buildNumber = "1";
+            PlayerSettings.iOS.buildNumber = "2";
             PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPhoneAndiPad;
             PlayerSettings.iOS.requiresFullScreen = true;
             PlayerSettings.iOS.hideHomeButton = false;
@@ -271,6 +271,7 @@ namespace BigTangle.EditorTools
             lib.fray = Mat("Fray", "Fray");
             lib.chalk = Mat("Chalk", "Chalk");
             lib.loose = Mat("Loose", "Loose", m => m.enableInstancing = true);
+            lib.clew = Mat("Clew", "Clew", m => m.enableInstancing = true);
             lib.fluff = Mat("Fluff", "Fluff");
             lib.puff = Mat("Puff", "Puff");
             lib.glow = Mat("Glow", "Glow", m =>

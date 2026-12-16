@@ -318,8 +318,8 @@ namespace BigTangle
             return most;
         }
 
-        /// <summary>t: seconds since the strap gave way. held: see Held. room: Nodes of them, they are written here.</summary>
-        public Hank(in Lay s, float far, float held, float t, NativeArray<Node> room)
+        /// <summary>t: seconds since the strap gave way. held: see Held. room: Nodes of them, they are written here. eye: a place at which the end must not point.</summary>
+        public Hank(in Lay s, float far, float held, float t, NativeArray<Node> room, float3 eye = default)
         {
             nodes = room;
             slack = min(1.1f, held);
@@ -373,6 +373,21 @@ namespace BigTangle
                 low = length(root),
                 high = max(low, 9.03f + 0.20f * fold),
                 climb = 1 / max(0.5f, (high - low) * 2.6f);
+            // a cut end that looks the player in the face is all dots and plates: it turns aside, rather down than up
+            float3 away = default;
+            float turned = 0;
+            if (lengthsq(eye) > 0)
+            {
+                float a = angle * (1 - (1 + 10 * t) * exp(-10 * t)) + swing;
+                sincos(a, out float sn, out float cs);
+                var tip = normalize(cs * ahead + sn * over + (upOver * (cs * over - sn * ahead) + upAxis * axis) * (hop + aside));
+                var sight = normalizesafe(eye - root - (ahead + tip) * (slack * 0.5f), up);
+                turned = Soft((1.1f - acos(clamp(dot(tip, sight), -1, 1))) / 1.1f) * 1.1f;
+                away = tip + float3(0, -0.5f, 0);
+                away -= sight * dot(away, sight);
+                away -= up * min(0, dot(away, up));
+                away = normalizesafe(away, s.across);
+            }
             var pos = root;
             for (int i = 0; i < Nodes; i++)
             {
@@ -386,6 +401,11 @@ namespace BigTangle
                 var go = cs * ahead + sn * over;
                 var n = upOver * bent + upAxis * axis;
                 go = normalize(go + n * (hop * x * sqrt(x) + aside * x));
+                if (turned > 0)
+                {
+                    sincos(turned * x * sqrt(x), out sn, out cs);
+                    go = normalize(go * cs + normalizesafe(away - go * dot(away, go)) * sn);
+                }
                 n = normalize(n - go * dot(n, go));
                 if (i > 0)
                     pos += go * step;
@@ -397,10 +417,16 @@ namespace BigTangle
                 nodes[i] = new Node
                 {
                     pos = pos,
-                    side = toward * bent + sideAxis * axis,
+                    side = Beside(toward * bent + sideAxis * axis, go),
                     up = n,
                 };
             }
+        }
+
+        static float3 Beside(float3 side, float3 go)
+        {
+            float wide = length(side);
+            return normalizesafe(side - go * dot(side, go)) * wide;
         }
 
         static float Soft(float x)

@@ -498,7 +498,7 @@ namespace BigTangle
             Check(Ui.Now == Panel.Arcade, "opens");
             var run = ArcadePage.Last.Run;
             yield return Shot("ev_arcade_4");
-            for (float t = 0; t < 1.4f; t += Time.unscaledDeltaTime)
+            for (float t = 0; t < 1.4f; t += Ui.Step)
                 yield return null;
             yield return Shot("ev_arcade_5");
             Controls.Bot.jump = true;
@@ -514,7 +514,7 @@ namespace BigTangle
             }
             int shot = 0;
             bool left = false;
-            for (float t = 0; t < 400 && run.Now == MothPanic.Stage.Play; t += Time.unscaledDeltaTime)
+            for (float t = 0; t < 400 && run.Now == MothPanic.Stage.Play; t += Ui.Step)
             {
                 run.Demo = true;
                 run.Skill = 0.8f;
@@ -533,7 +533,7 @@ namespace BigTangle
                     Ui.Open(Panel.Arcade);
                     yield return Wait(0.6f);
                     Check(run.Score == score && run.Now == MothPanic.Stage.Play, "the run waits");
-                    for (float w = 0; w < 1; w += Time.unscaledDeltaTime)
+                    for (float w = 0; w < 1; w += Ui.Step)
                         yield return null;
                     yield return Shot("ev_arcade_wait");
                     Check(run.Score == score, "and counts down");
@@ -542,7 +542,7 @@ namespace BigTangle
             }
             run.Demo = false;
             Log("score " + run.Score + " wave " + run.Wave + " after " + run.Clock.ToString("0") + " s");
-            for (float t = 0; t < 2.4f; t += Time.unscaledDeltaTime)
+            for (float t = 0; t < 2.4f; t += Ui.Step)
                 yield return null;
             yield return Shot("ev_arcade_over");
             Check(!done, "nothing is said behind the glass");
@@ -571,7 +571,7 @@ namespace BigTangle
             var run = page.Run;
             IEnumerator Real(float s)
             {
-                for (float t = 0; t < s; t += Time.unscaledDeltaTime)
+                for (float t = 0; t < s; t += Ui.Step)
                     yield return null;
             }
             yield return Real(1.4f);
@@ -605,7 +605,7 @@ namespace BigTangle
             Check(run.Now == MothPanic.Stage.Play, "one tap starts");
             float most = 0,
                 least = 999;
-            for (float t = 0; t < 12 && run.Now == MothPanic.Stage.Play; t += Time.unscaledDeltaTime)
+            for (float t = 0; t < 12 && run.Now == MothPanic.Stage.Play; t += Ui.Step)
             {
                 Touch<PointerMoveEvent>(high * (0.235f + 0.16f * Mathf.Sin(t * 1.6f)), high * 0.8f);
                 most = Mathf.Max(most, run.Aim);

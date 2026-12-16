@@ -95,8 +95,9 @@ namespace BigTangle
                 var d = Quaternion.Euler(0, angle, 0) * Vector3.back;
                 P.Place(d * 15.5f, Quaternion.LookRotation(-d).eulerAngles.y + i * 7 % 13 - 6);
                 P.Pitch = -(i * 5 % 16);
-                S.stats.straps = i % 2 * 9; // newcomers and others
+                S.stats.straps = 9;
                 yield return Wait(0.7f);
+                S.stats.straps = i % 2 * 9; // newcomers and others
                 come.Anew();
                 push.Anew();
                 stay.Anew();

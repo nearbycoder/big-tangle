@@ -22,12 +22,17 @@ namespace BigTangle
         /// <summary>Straps are what the player needs now: for the chore, or because nothing else can be done without a rake.</summary>
         public bool WantsStraps { get; private set; }
 
+        /// <summary>The list sends the player away to sell something: straps can wait.</summary>
+        public bool Errand { get; private set; }
+
         /// <summary>The strap the marker points at, or null when it points at something else.</summary>
         public Strap Strap => atStraps ? Hands.I.Target ?? Hands.I.Next : null;
         Vector3? spot;
         float wait,
             hello,
-            talked; // how long ago Dot began her line
+            talked, // how long ago Dot began her line
+            praise; // how long the first strap has been off
+        ChoreDef was;
         bool atStraps,
             lesson; // the list goes through the job step by step
         string said; // the last line of the lesson that Dot has said
@@ -55,6 +60,11 @@ namespace BigTangle
         {
             if (!Game.Playing)
                 return;
+            if (was != Game.I.Chores.Now)
+            { // done, or a new one: not a moment longer the old way
+                was = Game.I.Chores.Now;
+                wait = 0;
+            }
             if ((wait -= Time.deltaTime) <= 0)
             {
                 wait = 0.35f;
@@ -73,10 +83,18 @@ namespace BigTangle
             var s = Game.I.Save;
             spot = null;
             Step = "";
+            Errand = false;
             bool full = e.BasketCount >= e.BasketSize && e.Open("barn");
             WantsStraps = !full && !Game.I.Finale && (c?.deed is Deed.Pull or Deed.Run || e.Tier("rake") == 0);
             if (c == null)
+            { // Dot is still writing the next one down
+                if (full && !Game.I.Finale)
+                {
+                    Errand = true;
+                    Set(Sell, Tip);
+                }
                 return;
+            }
             bool sells = c.deed is Deed.SellBasket or Deed.SellBalls or Deed.SellValue;
             if (Hands.I.Carrying && Hands.I.carried.def != null && e.Open("gift"))
             {
@@ -88,9 +106,10 @@ namespace BigTangle
                 Set("Show it to the Curio Counter", Town.I.Spot("gift"));
                 return;
             }
-            if (!Game.I.Finale && e.Open("barn") && e.BasketCount >= e.BasketSize)
+            Errand = !Game.I.Finale && (full || sells && Has(c));
+            if (!Game.I.Finale && full)
             {
-                Set(Chute.I ? "Basket full. Tip it in the chute" : "Basket full. Sell it at the Yarn Barn", Tip);
+                Set(Sell, Tip);
                 return;
             }
             if (sells && Has(c))
@@ -140,6 +159,7 @@ namespace BigTangle
                 Hands.Sign.Snip when h.Target.begun => More[Mathf.Min(Hands.Bites(h.Target), More.Length - 1)],
                 Hands.Sign.Snip => snip,
                 _ when h.Clearing => "Got it.",
+                _ when h.Next is { cut: true } => "Go back to the loose strap.",
                 _ => first ? "Walk up to the marked strap."
                 : h.Next != null ? "Go to the next marked strap."
                 : "Find another strap to snip.",
@@ -186,8 +206,12 @@ namespace BigTangle
             }
             if (h.Says != Hands.Sign.Pull)
                 nudges = h.Nudges;
+            praise = done == 1 ? praise + Time.deltaTime : 0;
             if (done == 1)
-                Now("firstoff");
+            { // her panel would hide the basket and the ball of twine
+                if (praise > 3 || praise > 0.5f && h.Settled)
+                    Now("firstoff");
+            }
             else if (done > 1)
                 return;
             else if (h.Says == Hands.Sign.Pull)
@@ -218,6 +242,7 @@ namespace BigTangle
             Game.Bark(key);
         }
 
+        static string Sell => Chute.I ? "Basket full. Tip it in the chute" : "Basket full. Sell it at the Yarn Barn";
         static Vector3? Tip => Chute.I ? Chute.At + Vector3.up : Town.I.Spot("barn");
 
         void Set(string step, Vector3? at)

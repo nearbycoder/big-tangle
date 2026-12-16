@@ -267,7 +267,8 @@ namespace BigTangle
             owed; // time that has passed since it was drawn
         float3 hand,
             shoveAt,
-            seenFrom;
+            seenFrom,
+            shun;
         Mark marked;
         bool loose;
         static readonly int KindId = Shader.PropertyToID("_Kind"),
@@ -276,6 +277,24 @@ namespace BigTangle
             ShoveId = Shader.PropertyToID("_Shove"),
             FormId = Shader.PropertyToID("_Form"),
             EndsId = Shader.PropertyToID("_Ends");
+
+        bool deep;
+
+        /// <summary>The dear way to draw it: strands that press into each other meet exactly, and ends seen from in front are right. For the few that are near enough to show it.</summary>
+        public bool Deep
+        {
+            set
+            {
+                if (value == deep)
+                    return;
+                deep = value;
+                if (deep)
+                    mat.EnableKeyword(Dear);
+                else
+                    mat.DisableKeyword(Dear);
+            }
+        }
+        const string Dear = "_DEEP";
 
         public StrapView(Transform parent, bool light, Mesh frays, Mesh skein, Color32[] codes, ushort[] triangles, ushort[] web)
         {
@@ -301,8 +320,6 @@ namespace BigTangle
             mesh.subMeshCount = 2;
             this.web = triangles.Length;
             mat = new Material(Lib.I.strand) { name = "Strands" };
-            if (!light)
-                mat.EnableKeyword("_DEEP");
             tuft = new Material(Lib.I.fray) { name = "Frayed ends" };
             tuft.SetVectorArray(EndsId, told);
             go = Child("Strands", mesh, mat);
@@ -343,6 +360,19 @@ namespace BigTangle
             return (ends[i].xyz, ends[i + Twines.Most * 2].xyz);
         }
 
+        /// <summary>The hole in a bitten strap: its middle, relative to the centre of the ball, and half its width. False: there is none, or it is wide open.</summary>
+        public bool Hole(out float3 at, out float wide)
+        {
+            at = default;
+            wide = 0;
+            if (Flying || loose || done == 0)
+                return false;
+            var lay = S.Lay;
+            wide = lay.HalfWidth(cutV) * done / strands;
+            at = lay.Core(order.Middle(0, done), cutV);
+            return true;
+        }
+
         // ---- on and off the stage ------------------------------------------------------------------------------------------------------
         public void Take(Strap s, in StrapStage.Air air)
         {
@@ -365,6 +395,7 @@ namespace BigTangle
             cutV = s.cutV;
             strain = done / (float)strands;
             held[0] = held[1] = 0;
+            shun = air.eye;
             mat.SetFloat(KindId, s.kind);
             mat.SetFloat(NumberId, s.id);
             tuft.SetFloat(KindId, s.kind);
@@ -446,6 +477,7 @@ namespace BigTangle
                 return;
             loose = true;
             since = quiet = 0;
+            shun = seenFrom;
         }
 
         // ---- every frame -----------------------------------------------------------------------------------------------------------------
@@ -598,20 +630,19 @@ namespace BigTangle
 
         public Vector4 ShoveNow => new(shoveAt.x, shoveAt.y, shoveAt.z, shove <= 0 ? 0 : shove * exp(-shoved * 6.5f) * sin(shoved * 44 + 0.9f));
 
+        /// <summary>How far it comes up when its mark is complete.</summary>
+        public float Rise =>
+            marked == Mark.Cut ? 0.045f
+            : marked == Mark.Next ? 0.02f
+            : 0;
+
         /// <summary>How far it rises, how much it swells, how much its slack ends wave, and how much brighter it is.</summary>
         public Vector4 Form
         {
             get
             {
                 float e = mark * mark * (3 - 2 * mark);
-                return new Vector4(
-                    marked == Mark.Cut ? 0.045f * e
-                        : marked == Mark.Next ? 0.02f * e
-                        : 0,
-                    marked == Mark.Cut ? 0.05f * e : 0,
-                    Flying ? 0 : 0.016f,
-                    e
-                );
+                return new Vector4(Rise * e, marked == Mark.Cut ? 0.05f * e : 0, Flying ? 0 : 0.016f, e);
             }
         }
 
@@ -640,6 +671,7 @@ namespace BigTangle
                 clock = hold,
                 dt = dt,
                 eye = air.eye,
+                shun = shun,
                 pull = pull,
                 hand = hand,
                 verts = air.verts,

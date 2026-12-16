@@ -104,7 +104,7 @@ namespace BigTangle
             s.choreOpen = false;
             s.chore++;
             s.choreProgress = 0;
-            wait = c.unlock != null ? 4.5f : 2.6f;
+            wait = 2.6f; // the list hangs there with its stamp until then
             Bus.ChoreDone(c);
             if (c.pay > 0)
             {

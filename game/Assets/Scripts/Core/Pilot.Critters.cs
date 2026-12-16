@@ -190,7 +190,11 @@ namespace BigTangle
             );
             Check(S.stats.catBalls - before > rate * time * 0.6f && S.stats.catBalls - before < rate * time * 1.3f, "they dig what they promise");
             foreach (var c in Cats.I.All)
+            {
+                for (float t = 0; t < 2 && !c.OnBall && c.At.y >= 1; t += Time.deltaTime)
+                    yield return null; // in the middle of a jump
                 Check(c.OnBall || c.At.y < 1, c.Name + " is somewhere sensible " + c.At);
+            }
         }
 
         IEnumerator DilloCoats()

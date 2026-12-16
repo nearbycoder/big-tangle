@@ -41,6 +41,7 @@ namespace BigTangle
             since,
             popped = 9,
             signT,
+            veil = 1, // 0: a ball of twine hangs before the sign
             busy, // above 0: the last press was only just now
             proud; // above 0: a strap has just come off, not the moment to speak of missing tools
         int bites,
@@ -135,7 +136,7 @@ namespace BigTangle
 
         public override Rect? Covers =>
             shownPrompt != "" ? prompt.worldBound
-            : hintT > 0 && shownHint != "" ? new Rect(HudFrame.W / 2 - 150 + at.x, HudFrame.H / 2 + 78 + at.y, 300, 40)
+            : hintT > 0 && shownHint != "" ? new Rect(HudFrame.W / 2 - 150 + at.x, HudFrame.H / 2 + (above ? -130 : 78) + at.y, 300, 40)
             : null;
 
         /// <summary>The prompt can be tapped.</summary>
@@ -220,6 +221,7 @@ namespace BigTangle
             {
                 at = default;
                 shownStrap = null;
+                above = false;
                 nudges = Hands.I.Nudges;
                 Show(thread, false);
                 hints.style.translate = new Translate(0, 0);
@@ -267,17 +269,23 @@ namespace BigTangle
                     wordPop.v = 13;
                 }
                 var to = Vector2.zero;
+                var mid = new Vector2(HudFrame.W, HudFrame.H) / 2;
                 if (hands.TargetAway > 1 && HudFrame.Project(hands.TargetAt, out var p))
                 {
                     // on the rope, also when the head turns. Never behind a panel, and never out of the picture
-                    var mid = new Vector2(HudFrame.W, HudFrame.H) / 2;
                     to = p - mid;
                     to.x = Mathf.Clamp(to.x, -HudFrame.W * 0.4f, HudFrame.W * 0.4f);
                     to.y = Mathf.Clamp(to.y, -HudFrame.H * 0.4f, HudFrame.H * 0.32f);
-                    to = Hud.Beside(new Rect(mid.x + to.x - 56, mid.y + to.y - 54, 112, 174)) - mid + new Vector2(56, 54);
+                    float over = above ? 120 : 54;
+                    to = Hud.Beside(new Rect(mid.x + to.x - 56, mid.y + to.y - over, 112, 174)) - mid + new Vector2(56, over);
                     float m = to.magnitude;
                     to *= Mathf.InverseLerp(14, 46, m); // close by it stays in the crosshair
                 }
+                var push = pull ? Vector2.zero : Inwards(mid + to, s != shownStrap);
+                shove = s != shownStrap ? push : Vector2.Lerp(shove, push, 1 - Mathf.Exp(-14 * dt));
+                to += shove;
+                if (pull && above)
+                    Flip();
                 if (s != shownStrap)
                     late = default;
                 else if ((hands.TargetAt - rope).sqrMagnitude > 0.1f)
@@ -298,8 +306,10 @@ namespace BigTangle
             Scale(arrow, k, k);
             Shift(sign, at.x, at.y);
             Shift(arrow, at.x, at.y + 5 + 5 * Mathf.Sin(Time.unscaledTime * 8));
-            sign.style.opacity = arrow.style.opacity = signT;
-            hints.style.translate = new Translate(at.x, at.y);
+            bool hidden = shownStrap != null && Ball.I.Winds(Player.I.Eye, rope); // the ball of twine is nothing to snip
+            veil = signT < 0.2f ? (hidden ? 0 : 1) : Mathf.MoveTowards(veil, hidden ? 0 : 1, dt * 12);
+            sign.style.opacity = arrow.style.opacity = signT * veil;
+            hints.style.translate = new Translate(at.x, at.y - (above ? 208 : 0));
             var w = wordPop.Tick(dt, 1, 3.8f, 0.34f);
             Scale(hints, w, w);
             var far = at.magnitude;
@@ -313,10 +323,54 @@ namespace BigTangle
             {
                 thread.style.width = Mathf.Round(far) - 46;
                 thread.style.rotate = new Rotate(Angle.Radians(Mathf.Atan2(at.y, at.x)));
-                thread.style.opacity = signT;
+                thread.style.opacity = signT * veil;
             }
         }
 
+        /// <summary>How far the sign has to move so that it lies on the strap it speaks of and not on the one beside it. Near the lower edge the shears and the word go above the ring.</summary>
+        Vector2 Inwards(Vector2 p, bool anew)
+        {
+            Hands.I.Edges(out var one, out var other);
+            if (!HudFrame.Project(one, out var a) || !HudFrame.Project(other, out var b))
+                return default;
+            var d = b - a;
+            float wide = d.magnitude;
+            if (wide < 20)
+                return default;
+            d /= wide;
+            float at = Vector2.Dot(p - a, d),
+                below = Fits(d, at, wide, 1),
+                over = Fits(d, at, wide, -1);
+            if (p.y < 150)
+                over = 999; // no room above in the picture
+            else if (p.y > HudFrame.H - 170)
+                below = 999;
+            if (above ? Mathf.Abs(below) + (anew ? 0 : 30) < Mathf.Abs(over) : Mathf.Abs(over) + (anew ? 0 : 30) < Mathf.Abs(below))
+                Flip();
+            return d * Mathf.Clamp(above ? over : below, -96, 96);
+        }
+
+        /// <summary>How far along d the sign has to go to lie between the edges, with its word below (1) or above (-1). If there is no room for all of it: to the middle.</summary>
+        static float Fits(Vector2 d, float at, float wide, int way)
+        {
+            const float ring = 50,
+                word = 118;
+            float side = Mathf.Abs(d.x) * 58,
+                down = d.y * word * way, // the far end of the word
+                ahead = Mathf.Max(ring, side + Mathf.Max(0, down)),
+                behind = Mathf.Max(ring, side + Mathf.Max(0, -down)),
+                room = wide - ahead - behind;
+            return (room < 0 ? behind + room / 2 : Mathf.Clamp(at, behind, wide - ahead)) - at;
+        }
+
+        void Flip()
+        {
+            above = !above;
+            sign.MarkDirtyRepaint();
+        }
+
+        bool above; // the shears and the word
+        Vector2 shove;
         bool shownPull,
             aside;
         Vector2 aimed,
@@ -395,10 +449,10 @@ namespace BigTangle
             bool sign = look is Look.Snip or Look.Pull;
             pause = look == paused && busy <= 0 ? pause + dt : 0;
             paused = look;
-            bool show = h != "" && !quiet && !(busy > 0 && look == Look.Snip) && (!sign || S.stats.straps < Known || pause > 3);
+            bool show = h != "" && !quiet && !(busy > 0 && look == Look.Snip && S.stats.straps > 0) && (!sign || S.stats.straps < Known || pause > 3);
             hintT = Mathf.MoveTowards(hintT, show ? 1 : 0, dt * (show ? 8 : 20)); // gone together with the picture
             Show(hints, hintT > 0);
-            hints.style.opacity = hintT;
+            hints.style.opacity = hintT * (sign ? veil : 1);
         }
 
         /// <summary>After this many straps both buttons have been pressed often enough.</summary>
@@ -568,7 +622,7 @@ namespace BigTangle
             for (int i = 0; i < allBites; i++)
             {
                 bool left = i >= allBites - bites;
-                float a = 90 + open / 2 + i * part + gap / 2,
+                float a = (above ? 270 : 90) + open / 2 + i * part + gap / 2,
                     b = a + part - gap;
                 if (pass == 0)
                     Piece(p, r, a, b, Ink, 15);
@@ -580,7 +634,7 @@ namespace BigTangle
                     Piece(p, r + 26 * Out(f), a, b, Fade(pass == 0 ? Ink : Tomato, 1 - f), (pass == 0 ? 15 : 8) * (1 - f * 0.6f));
                 }
             }
-            Icon.Draw(new Pen(p.P, p.On(-20, r - 22), 0.62f), "shears", Cream);
+            Icon.Draw(new Pen(p.P, p.On(-20, above ? -r - 18 : r - 22), 0.62f), "shears", Cream);
         }
 
         static void Piece(Pen p, float r, float from, float to, Color c, float width)

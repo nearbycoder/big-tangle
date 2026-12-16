@@ -56,27 +56,20 @@ namespace BigTangle
             return c;
         }
 
-        static readonly string[] Models =
-        {
-            "twine_ball",
-            "yarn_ball",
-            "bulb_ball",
-            "hose_ball",
-            "braid_ball",
-            "tape_ball",
-            "cable_ball",
-            "knot_ball",
-            "silk_ball",
-            "button_a",
-        };
+        static readonly string[] Models = { null, null, "bulb_ball", "hose_ball", "braid_ball", "tape_ball", "cable_ball", null, "silk_ball", "button_a" };
+
+        static bool Wound(int k) => (Mat)k is Mat.Twine or Mat.Wool or Mat.Knot; // these are no models: Clew.shader winds them
+
+        const float Clew = 0.152f; // how big those are, half across
+        Mesh hull;
         readonly Mesh[] mesh = new Mesh[10];
         readonly Matrix4x4[][] grid = new Matrix4x4[10][];
-        readonly Vector4[] woolTint = new Vector4[511],
-            twineTint = new Vector4[511];
+        readonly Vector4[][] who = new Vector4[10][];
         readonly int[] fill = new int[10];
         MaterialPropertyBlock plain,
-            tinted;
-        static readonly int Tint = Shader.PropertyToID("_Tint");
+            wound;
+        static readonly int Tint = Shader.PropertyToID("_Tint"),
+            Who = Shader.PropertyToID("_Who");
 
         /// <summary>Called when a piece arrives in the basket / in the hopper.</summary>
         public System.Action<Piece> Caught,
@@ -86,15 +79,77 @@ namespace BigTangle
         {
             I = this;
             plain = new();
-            tinted = new();
+            wound = new();
             for (int i = 0; i < 10; i++)
-                grid[i] = new Matrix4x4[511];
+                (grid[i], who[i]) = (new Matrix4x4[511], Wound(i) ? new Vector4[511] : null);
         }
 
         void Start()
         {
             for (int i = 0; i < 10; i++)
-                mesh[i] = Lib.MeshOf(Models[i]);
+                mesh[i] = Wound(i) ? Clews : Lib.MeshOf(Models[i]);
+        }
+
+        void OnDestroy() => Destroy(hull);
+
+        /// <summary>The mesh that Clew.shader winds a ball of twine into. Its radius is 1.</summary>
+        public Mesh Clews => hull ? hull : hull = Hull();
+
+        /// <summary>What that shader has to know about a little ball. tint: which of them it is. False: this kind is no twine, it has a model.</summary>
+        public static bool Clewed(Mat m, int kind, int tint, out Vector4 who)
+        {
+            who = new Vector4(
+                m == Mat.Wool ? 6 + tint % Wool.Length
+                    : m == Mat.Knot ? 14
+                    : Mathf.Max(0, kind - 1),
+                tint
+            );
+            return Wound((int)m);
+        }
+
+        /// <summary>A rough ball of 80 triangles that just holds a round one of radius 1.</summary>
+        static Mesh Hull()
+        {
+            var v = new List<Vector3>();
+            var tri = new List<int>();
+            float g = (1 + Mathf.Sqrt(5)) / 2;
+            for (int k = 0; k < 3; k++)
+            for (int i = 0; i < 4; i++)
+            {
+                var p = new Vector3();
+                p[k] = (i & 1) * 2 - 1;
+                p[(k + 1) % 3] = ((i & 2) - 1) * g;
+                v.Add(p.normalized);
+            }
+            float edge = (new Vector3(1, g, 0) - new Vector3(-1, g, 0)).magnitude / Mathf.Sqrt(1 + g * g) * 1.01f;
+            int Between(int a, int b)
+            {
+                var p = (v[a] + v[b]).normalized;
+                int at = v.FindIndex(q => (q - p).sqrMagnitude < 1e-6f);
+                if (at >= 0)
+                    return at;
+                v.Add(p);
+                return v.Count - 1;
+            }
+            for (int a = 0; a < 12; a++)
+            for (int b = a + 1; b < 12; b++)
+            for (int c = b + 1; c < 12; c++)
+            {
+                if (Vector3.Distance(v[a], v[b]) > edge || Vector3.Distance(v[b], v[c]) > edge || Vector3.Distance(v[a], v[c]) > edge)
+                    continue;
+                var (i, j) = Vector3.Dot(Vector3.Cross(v[b] - v[a], v[c] - v[a]), v[a]) > 0 ? (b, c) : (c, b);
+                var (p, q, r) = (Between(a, i), Between(i, j), Between(j, a));
+                tri.AddRange(new[] { a, p, r, p, i, q, r, q, j, p, q, r });
+            }
+            float least = 1;
+            for (int i = 0; i < tri.Count; i += 3)
+                least = Mathf.Min(least, Vector3.Dot(Vector3.Cross(v[tri[i + 1]] - v[tri[i]], v[tri[i + 2]] - v[tri[i]]).normalized, v[tri[i]]));
+            var m = new Mesh { name = "Little ball" };
+            m.SetVertices(v.ConvertAll(x => x / least));
+            m.SetNormals(v);
+            m.SetTriangles(tri, 0);
+            m.UploadMeshData(true);
+            return m;
         }
 
         public static Color ColorOf(Mat m, int tint) => m == Mat.Wool ? Wool[tint % Wool.Length] : Content.Of(m).color;
@@ -549,9 +604,6 @@ namespace BigTangle
 
         void Draw()
         {
-            var mat = Lib.I.loose;
-            if (!mat)
-                return;
             for (int i = 0; i < 10; i++)
                 fill[i] = 0;
             var eye = Camera.main ? Camera.main.transform.position : Vector3.up * 999; // a lump right in front of the eye shrinks out of the way
@@ -561,28 +613,28 @@ namespace BigTangle
                 if (a.state == State.Pour && a.age < 0)
                     continue;
                 var pop = Mathf.Clamp01(a.age < 0 ? 1 : a.age * 9 + (a.state == State.Pour || a.state == State.ToBasket ? 1 : 0.15f));
-                grid[k][fill[k]] = Matrix4x4.TRS(a.p, a.q, Vector3.one * (a.size * pop * Mathf.SmoothStep(0.12f, 1, ((a.p - eye).magnitude - 0.35f) / 1.05f)));
-                if (k == 1)
-                    woolTint[fill[k]] = Wool[a.tint % Wool.Length];
-                else if (k == 0)
-                    twineTint[fill[k]] = new Vector4(1, 1, 1, -a.kind); // the shader knows the colours of the twine
+                float size = a.size * pop * Mathf.SmoothStep(0.12f, 1, ((a.p - eye).magnitude - 0.35f) / 1.05f);
+                grid[k][fill[k]] = Matrix4x4.TRS(a.p, a.q, Vector3.one * (who[k] != null ? size * Clew : size));
+                if (who[k] != null) // the shader knows the colours of twine and wool
+                    Clewed(a.mat, a.kind, a.tint, out who[k][fill[k]]);
                 if (++fill[k] == 511)
-                    Flush(k, mat);
+                    Flush(k);
             }
             for (int k = 0; k < 10; k++)
-                Flush(k, mat);
+                Flush(k);
         }
 
-        void Flush(int k, Material mat)
+        void Flush(int k)
         {
             if (fill[k] == 0 || !mesh[k])
             {
                 fill[k] = 0;
                 return;
             }
-            var pb = k < 2 ? tinted : plain;
-            if (k < 2)
-                pb.SetVectorArray(Tint, k == 1 ? woolTint : twineTint);
+            bool clew = who[k] != null;
+            var pb = clew ? wound : plain;
+            if (clew)
+                pb.SetVectorArray(Who, who[k]);
             else if (pb.isEmpty)
             {
                 var w = new Vector4[511];
@@ -590,7 +642,7 @@ namespace BigTangle
                     w[i] = Vector4.one;
                 pb.SetVectorArray(Tint, w);
             }
-            var rp = new RenderParams(mat)
+            var rp = new RenderParams(clew ? Lib.I.clew : Lib.I.loose)
             {
                 matProps = pb,
                 shadowCastingMode = Game.Light ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On,

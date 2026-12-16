@@ -305,6 +305,7 @@ MonoBehaviour:
   fray: {fileID: 2100000, guid: 8b4b405f195bfb18e898f53b8044d782, type: 2}
   chalk: {fileID: 2100000, guid: 7944adcea5cedba90be66d15ec2c031b, type: 2}
   loose: {fileID: 2100000, guid: 86b7808a1e1aefff2bcd51b8423aab81, type: 2}
+  clew: {fileID: 2100000, guid: 9d1e6a6ef897b034f824a5e20869245f, type: 2}
   glow: {fileID: 2100000, guid: dce68152c851dd818a11ee4ff0f0d518, type: 2}
   fluff: {fileID: 2100000, guid: 2ea2389a547e1ccd3bab926d1b7427d6, type: 2}
   puff: {fileID: 2100000, guid: bacc711a47bee7af28b7eebcb9a86757, type: 2}

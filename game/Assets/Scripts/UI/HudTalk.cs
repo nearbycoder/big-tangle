@@ -25,7 +25,8 @@ namespace BigTangle
         readonly Portrait face;
         readonly StringBuilder text = new();
         Line now;
-        bool on;
+        bool on,
+            dropped;
         float t,
             typed,
             wait,
@@ -146,6 +147,7 @@ namespace BigTangle
             typed = letters;
             wait = 0;
             now.more = false;
+            dropped = true;
         }
 
         /// <summary>Lines that may follow now. On touch screens the speech hangs where the banner comes down, so they take turns.</summary>
@@ -217,7 +219,7 @@ namespace BigTangle
                 Begin(); // the old line is over or on its way out: then the panel turns round and comes back
             t += dt;
             Read = typed >= letters ? Read + dt : 0;
-            slide = Mathf.MoveTowards(slide, typed >= letters && wait <= 0 && Next == 0 ? 1.2f : 0, dt * 3.4f);
+            slide = Mathf.MoveTowards(slide, typed >= letters && wait <= 0 && Next == 0 ? 1.2f : 0, dt * (dropped ? 7 : 3.4f)); // out of date: out of the way
             float far = slide > 1 ? 1 : 1 - (typed >= letters && wait <= 0 ? 1 - slide * slide : Back(1 - slide));
             belt ??= Hud.I.Part<HudBelt>();
             float over = !HudFrame.Touch && belt.Covers is { } row ? HudFrame.H - HudFrame.B - row.yMin + 8 : 0; // the things in the belt lie under it
@@ -276,6 +278,7 @@ namespace BigTangle
             queue.RemoveAt(0);
             bool newFace = !on || face.Who != now.who;
             on = true;
+            dropped = false;
             t = typed = 0;
             wait = 0;
             letters = now.text.Length;

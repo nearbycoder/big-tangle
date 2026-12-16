@@ -21,6 +21,13 @@ float Noise3(float3 p)
 }
 float4 _BT_Out; // the power cut in the film "Sold": x = 1 and everything further than y metres from the ball is dark. All zero: every lamp burns
 float Power(float3 w) { float r = length(w.xz); return 1 - _BT_Out.x * smoothstep(-1.2, 1.2, r - _BT_Out.y) * step(r, 150); }
+float4 _BT_Wound, _BT_WoundAlong, _BT_WoundAcross; // the bitten strap: where the hole is and how dark it is; along and across it, divided by half its size, and the number of the strap
+/// How much light gets down through that hole to whatever lies under the strap.
+float Wounded(float3 w)
+{
+    if (_BT_Wound.w <= 0) return 1; float3 d = w - _BT_Wound.xyz, c = float3(0, 8.4, 0); float deep = distance(_BT_Wound.xyz, c) - distance(w, c);
+    return 1 - _BT_Wound.w * smoothstep(-0.03, 0.05, deep) * smoothstep(1.35, 0.75, abs(dot(d, _BT_WoundAlong.xyz))) * smoothstep(1.35, 0.75, abs(dot(d, _BT_WoundAcross.xyz)));
+}
 float3 ToLinear(float3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
 /// The eight colours of wool, the same as in Loose.cs.
 float3 WoolColor(float i)

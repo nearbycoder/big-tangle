@@ -23,6 +23,7 @@ namespace BigTangle
             fray,
             chalk,
             loose,
+            clew,
             glow,
             fluff,
             puff,

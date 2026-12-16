@@ -1,5 +1,5 @@
 # Starts the Mac app and the Android app of a release on GitHub's machines and takes pictures, for when there is neither at hand.
-#   gh workflow run try.yml -f tag=v1.0.0        then look at the files of the run
+#   gh workflow run try.yml -f tag=v1.1.0        then look at the files of the run
 name: Try a release
 on:
   workflow_dispatch:

@@ -75,10 +75,10 @@ namespace BigTangle
         static T On<T>()
             where T : Board => Board.Shown as T;
 
-        /// <summary>Waits in the time of the panels, which is real time.</summary>
+        /// <summary>Waits in the time of the panels: the real clock, or that of the film while one is made.</summary>
         static IEnumerator Sec(float seconds)
         {
-            for (float t = 0; t < seconds; t += Mathf.Min(Time.unscaledDeltaTime, 0.05f))
+            for (float t = 0; t < seconds; t += Ui.Step)
                 yield return null;
         }
 
@@ -414,7 +414,7 @@ namespace BigTangle
             yield return Sec(0.5f);
             var p = On<PaySlipPage>();
             Check(!p.CanLeave, "no leaving while it prints");
-            for (float w = 0; w < 14 && !p.Done; w += Mathf.Min(Time.unscaledDeltaTime, 0.05f))
+            for (float w = 0; w < 14 && !p.Done; w += Ui.Step)
                 yield return null;
             yield return Sec(3.2f);
             yield return Shot("slip_0_nothing");
@@ -436,7 +436,7 @@ namespace BigTangle
             yield return Sec(1.6f);
             yield return Shot("slip_1_printing");
             p = On<PaySlipPage>();
-            for (float w = 0; w < 14 && !p.Done; w += Mathf.Min(Time.unscaledDeltaTime, 0.05f))
+            for (float w = 0; w < 14 && !p.Done; w += Ui.Step)
                 yield return null;
             yield return Sec(0.2f);
             yield return Shot("slip_2_ready");
@@ -457,7 +457,7 @@ namespace BigTangle
             yield return Sec(0.6f);
             p = On<PaySlipPage>();
             p.Press();
-            for (float w = 0; w < 14 && !p.Done; w += Mathf.Min(Time.unscaledDeltaTime, 0.05f))
+            for (float w = 0; w < 14 && !p.Done; w += Ui.Step)
                 yield return null;
             yield return Sec(3);
             yield return Shot("slip_4_long");

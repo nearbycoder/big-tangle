@@ -50,6 +50,8 @@ namespace BigTangle
                     Fail("no scenario " + s);
                     continue;
                 }
+                Game.Hush = false; // the one before may have wanted silence, or played with fingers
+                Controls.Reset();
                 var run = make(this);
                 while (true)
                 {

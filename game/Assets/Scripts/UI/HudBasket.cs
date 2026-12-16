@@ -17,7 +17,8 @@ namespace BigTangle
         readonly float[] level = new float[10];
         Spring pop,
             shake;
-        int shownCount = -1,
+        int refusals,
+            shownCount = -1,
             shownSize;
         float shownWorth = -1,
             look,
@@ -162,6 +163,12 @@ namespace BigTangle
                 }
                 stampT += dt;
                 full += dt;
+                if (Hands.I.Refusals != refusals)
+                { // nothing more goes in
+                    refusals = Hands.I.Refusals;
+                    stampT = 0.02f;
+                    full = 9;
+                }
                 if (full > 2.6f)
                 {
                     full = 0;

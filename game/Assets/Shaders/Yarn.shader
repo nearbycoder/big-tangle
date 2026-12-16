@@ -22,7 +22,7 @@ Shader "Big Tangle/Yarn"
                 Mid o; float t = saturate(_BT_Tension - 0.55); float3 q = v.pos + v.n * (sin(dot(v.pos, float3(3.1, 4.7, 3.9)) + _Time.y * 46) * 0.022 * t * t);
                 o.world = TransformObjectToWorld(q); o.pos = TransformWorldToHClip(o.world); o.p = v.pos; o.n = v.n; o.col = float4(v.col.rgb, v.uv.x); return o;
             }
-            half4 Frag(Mid i) : SV_Target { float px = length(fwidth(i.p)) * 0.7; Look l = YarnLook(i.p, normalize(i.n), i.col.rgb, i.col.a, px); return half4(Hazed(Lit(l, i.world), i.world), 1); }
+            half4 Frag(Mid i) : SV_Target { float px = length(fwidth(i.p)) * 0.7; Look l = YarnLook(i.p, normalize(i.n), i.col.rgb, i.col.a, px); float lit = Wounded(i.world); l.ao *= lit; l.albedo *= lerp(0.3, 1, lit); return half4(Hazed(Lit(l, i.world), i.world), 1); }
             ENDHLSL
         }
         Pass

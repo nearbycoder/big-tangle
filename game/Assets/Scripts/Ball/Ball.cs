@@ -73,6 +73,20 @@ namespace BigTangle
         public float Winding { get; private set; }
         static readonly List<Strap> near = new();
 
+        /// <summary>A strap winds itself up in front of the player, and the ball of twine hides this point from him, or is about to.</summary>
+        public bool Winds(Vector3 eye, Vector3 point)
+        {
+            foreach (var f in flying)
+            {
+                if (!f.used || !f.mine || !straps.Winds(f.s, out var at))
+                    continue;
+                var to = (Vector3)at + Centre - eye;
+                if (Vector3.Cross(to, (point - eye).normalized).magnitude < Skein.Size + 0.05f)
+                    return true;
+            }
+            return false;
+        }
+
         /// <summary>How worried each side of the ball is, 0..1. Working one spot strains it.</summary>
         public readonly float[] strain = new float[20];
         static readonly float3[] sides = new float3[20];

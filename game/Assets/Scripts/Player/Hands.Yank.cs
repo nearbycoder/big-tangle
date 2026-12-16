@@ -25,7 +25,10 @@ namespace BigTangle
             bool quick = Time.time - lastYank < 0.42f;
             lastYank = Time.time;
             var eye = P.Cam.transform.InverseTransformPoint(at);
-            var h = !quick || left.Left <= right.Left ? left : right;
+            var h =
+                quick ? (left.Left <= right.Left ? left : right)
+                : eye.x > 0.42f * eye.z ? right // the left arm does not get that far across
+                : left;
             h.Go(s, eye, quick ? 0.085f : 0.12f, quick ? 0.23f : 0.3f);
         }
 
@@ -35,7 +38,11 @@ namespace BigTangle
             left.Move(dt);
             right.Move(dt);
             Tub(dt);
-            Spring(ref low, ref lowV, right.Busy || both && (left.Busy || Catching) ? 1 : 0, 24, 0.9f, dt);
+            float sink =
+                right.Busy || both && (left.Busy || Catching) ? 1
+                : Says == Sign.Pull && swing < 0 && stay <= 0 ? 0.36f // out of the view of what hangs there
+                : 0;
+            Spring(ref low, ref lowV, sink, sink is > 0 and < 1 || low < 0.4f ? 12 : 24, 0.9f, dt);
         }
 
         /// <summary>Puts the two gloves together, once. The shears do it when they come up for the first time, so that the first pull does not stumble.</summary>
@@ -45,6 +52,7 @@ namespace BigTangle
                 return;
             left = new Haul(rig, -1);
             right = new Haul(rig, 1);
+            Weave();
             rig.gameObject.AddComponent<Hauler>();
         }
 
@@ -223,7 +231,7 @@ namespace BigTangle
                 this.yank = yank;
                 // beside the spot the player looks at, not on it
                 var d = Mathf.Max(0.3f, eye.z);
-                float x = Mathf.Clamp(eye.x / d + 0.16f * side, side < 0 ? -0.62f : 0.02f, side < 0 ? -0.02f : 0.62f),
+                float x = Mathf.Clamp(eye.x / d + 0.16f * side, side < 0 ? -0.62f : 0.02f, side < 0 ? 0.24f : 0.62f),
                     y = Mathf.Clamp(eye.y / d - 0.12f, -0.42f, 0.12f);
                 to = new Vector3(x, y, 1) * 0.60f;
                 by = (Skein + new Vector3(0.09f * side, 0, 0) - 0.16f * to - 0.36f * Place(Away)) / 0.48f; // so that it is there after six tenths of the way

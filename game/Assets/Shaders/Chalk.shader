@@ -15,7 +15,7 @@ Shader "Big Tangle/Chalk"
         struct Flat { float4 pos : SV_POSITION; };
         Flat Whole(uint i : SV_VertexID) { Flat o; o.pos = float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, UNITY_NEAR_CLIP_VALUE, 1); return o; }
         /// Where a point of a mask is tested against the picture. A player who stands before a strap sees its line over everything that flies between: nothing as small as a crumb may break it. From farther away things do stand before it.
-        float4 Before(float3 w, float3 to, float free) { float d = max(length(to), 0.01); float4 o = TransformWorldToHClip(w), near = TransformWorldToHClip(w + to / d * lerp(0.05, lerp(max(d - 0.25, 0), min(0.45, d * 0.3), smoothstep(2.4, 3.4, d)), free)); o.z = near.z / near.w * o.w; return o; }
+        float4 Before(float3 w, float3 to, float free) { float d = max(length(to), 0.01); float4 o = TransformWorldToHClip(w), near = TransformWorldToHClip(w + to / d * lerp(0.05, lerp(max(d - 0.25, 0), min(0.3, d * 0.3), smoothstep(2.4, 3.4, d)), free)); o.z = near.z / near.w * o.w; return o; }
         ENDHLSL
         Pass
         {
@@ -28,7 +28,8 @@ Shader "Big Tangle/Chalk"
             struct Mid { float4 pos : SV_POSITION; float4 p : TEXCOORD0; };
             Mid Vert(In v)
             {
-                Mid o; float3 c = Middle(v, _Number, _Form, _Shove, _Line.z, _BT_Tension), w = TransformObjectToWorld(c) + Corner(v) * (v.along.w * 1.25), to = _WorldSpaceCameraPos - w; o.p = float4(c, v.way.y); o.pos = Before(w, to, smoothstep(0.05, 0.4, v.way.y)); return o; // thicker than they are: no cracks between them
+                Mid o; float3 c = Middle(v, _Number, _Form, _Shove, _Line.z, _BT_Tension); if (v.up.w < 0.41) c += v.along.xyz * (sign(v.way.x - _Line.x) * 0.10); // past the frayed ends, so that the line does not follow every one of them
+                float3 w = TransformObjectToWorld(c) + Corner(v) * (v.along.w * 1.25), to = _WorldSpaceCameraPos - w; o.p = float4(c, v.way.y); o.pos = Before(w, to, smoothstep(0.3, 0.75, v.way.y)); return o; // thicker than they are: no cracks between them
             }
             half4 Frag(Mid i) : SV_Target { clip(i.p.w - 0.002); return half4(_What.xy, Noise3(i.p.xyz * 22) * 0.6 + Noise3(i.p.xyz * 55) * 0.4, 0); } // what still lies on the ball is in the sheet
             ENDHLSL
@@ -64,9 +65,10 @@ Shader "Big Tangle/Chalk"
             }
             half4 Frag(Flat i) : SV_Target
             {
-                float2 uv = i.pos.xy * _Picture_TexelSize.xy; float4 f = SAMPLE_TEXTURE2D_LOD(_Soft, sampler_LinearClamp, uv, 0); clip(max(f.r, f.g) - 0.01);
-                float4 wide1 = Ring(uv, 20), wide2 = Ring(uv, 11); f.rg = lerp(f.rg, 1, smoothstep(0.5, 0.8, max(wide1.xy, wide2.xy))) * smoothstep(0.15, 0.45, wide2.zw); // no line around a small hole, or around a scrap
-                float grain = f.b / max(max(f.r, f.g), 0.02) - 0.5, rub = 1 + grain * 0.5, seen = 1 - smoothstep(0.25, 0.6, f.a);
+                float2 uv = i.pos.xy * _Picture_TexelSize.xy; float4 f = SAMPLE_TEXTURE2D_LOD(_Soft, sampler_LinearClamp, uv, 0); clip(max(f.r, f.g) - 0.01); float grain = f.b / max(max(f.r, f.g), 0.02) - 0.5;
+                float4 wide1 = Ring(uv, 20), wide2 = Ring(uv, 11); f.rg = lerp(f.rg, 1, smoothstep(0.5, 0.8, max(wide1.xy, wide2.xy))) * smoothstep(0.15, 0.45, min(wide1.zw, wide2.zw)); // no line around a small hole, or around a scrap
+                float2 d = _Soft_TexelSize.xy * 1.5, slope = sqrt(pow(At(uv + float2(d.x, 0)) - At(uv - float2(d.x, 0)), 2) + pow(At(uv + float2(0, d.y)) - At(uv - float2(0, d.y)), 2)) / 3; f.rg = saturate(0.5 + (f.rg - 0.5) * clamp(0.155 / max(slope, 0.01), 1, 4)); // as wide where two edges run into each other as along one: no blots
+                float rub = 1 + grain * 0.5, seen = 1 - smoothstep(0.25, 0.6, f.a);
                 float wide = 0.30 * lerp(0.75, 1, _Loud.x) + 0.15 * _Loud.w, loud = Band(f.r, 0.5 - wide * rub, 0.5 + wide * rub) * step(0.001, _Loud.x), rim = Band(f.r, 0.05, 0.93) * step(0.001, _Loud.x), thin = Band(f.g, 0.42, 0.60) * (1 - smoothstep(0.05, 0.2, f.r)) * _Loud.z;
                 float3 gold = float3(1, 0.50, 0.035), c = lerp(float3(1, 0.93, 0.78), gold, _Loud.y) * (1.18 + grain * 0.25 + 0.5 * _Loud.w); // the same at noon and at night: it is a sign, not a thing
                 c = lerp(float3(0.028, 0.012, 0.024), c, loud); float a = max(loud, rim * 0.72) * _Loud.x; c = lerp(gold * 0.62, c, step(thin * 0.5, a)); return half4(c, max(a, thin * 0.5) * seen);
@@ -81,9 +83,10 @@ Shader "Big Tangle/Chalk"
             #pragma fragment Frag
             CBUFFER_START(UnityPerMaterial) float _Number; float4 _Line, _Shove, _Form, _What, _Loud; CBUFFER_END
             struct Mid { float4 pos : SV_POSITION; float3 p : TEXCOORD0; float2 room : TEXCOORD1; };
-            Mid Vert(float3 p : POSITION, float3 info : TEXCOORD0)
+            Mid Vert(float3 p : POSITION, float3 info : TEXCOORD0, float3 off : TEXCOORD1)
             {
-                Mid o; o.p = p; float3 w = TransformObjectToWorld(p + normalize(p) * (_Form.x * (1 - smoothstep(0.45, 0.95, abs(info.y))))), to = _WorldSpaceCameraPos - w; o.pos = Before(w, to, 1); o.room = float2(info.x, min(dot(normalize(p), to) / max(length(to), 0.01), w.y)); return o;
+                Mid o; o.p = p; float3 w = TransformObjectToWorld(p + normalize(p) * (_Form.x * (1 - smoothstep(0.45, 0.95, abs(info.y))))), to = _WorldSpaceCameraPos - w; w += normalize(p) * (0.115 * length(off) * saturate(dot(off, to) / max(length(off) * length(to), 0.0001) * -3.5)); to = _WorldSpaceCameraPos - w; // the edge that is turned away from the eye ends at the crest of the last strand, the other one at its side
+                o.pos = Before(w, to, 1); o.room = float2(info.x, min(dot(normalize(p), to) / max(length(to), 0.01), w.y)); return o;
             }
             half4 Frag(Mid i) : SV_Target { float w = max(fwidth(i.room.x), 1e-5); clip(min(i.room.x + w * 0.5, i.room.y - 0.03)); return half4(_What.xy * saturate(i.room.x / w + 0.5), Noise3(i.p * 22) * 0.6 + Noise3(i.p * 55) * 0.4, 0); }
             ENDHLSL
@@ -108,7 +111,7 @@ Shader "Big Tangle/Chalk"
             #pragma vertex Vert
             #pragma fragment Frag
             struct Mid { float4 pos : SV_POSITION; float roof : TEXCOORD0; };
-            Mid Vert(float3 p : POSITION, float4 info : TEXCOORD0) { Mid o; o.pos = TransformWorldToHClip(TransformObjectToWorld(p + normalize(p) * (info.w + 0.09))); o.roof = info.z; return o; }
+            Mid Vert(float3 p : POSITION, float4 info : TEXCOORD0) { Mid o; o.pos = TransformWorldToHClip(TransformObjectToWorld(p + normalize(p) * (info.w + 0.07))); o.roof = info.z; return o; }
             half4 Frag(Mid i) : SV_Target { float a = saturate(i.roof / max(fwidth(i.roof), 1e-5) + 0.5); clip(a - 0.01); return half4(0, 0, 0, a); }
             ENDHLSL
         }

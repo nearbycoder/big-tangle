@@ -27,10 +27,12 @@ namespace BigTangle
         {
             public float3 pos;
             public float4 info; // metres to the border (outside below zero), -1..1 along the strap, metres under the edge of another one and how much higher that one lies
+            public float3 off; // at the two long edges: which way it is off the strap, shorter at the lower one
         }
 
         public Lay s;
         public bool loose; // without the halves that hang
+        public float rise; // a marked strap comes up a little, and through the edges of those above it
 
         [ReadOnly]
         public NativeArray<Lay> all;
@@ -64,6 +66,7 @@ namespace BigTangle
                 var q = s.Dir(u, v);
                 // the half that hangs down covers what lies below it: there no other strap hides it
                 bool below = dot(s.across * u, float3(0, -1, 0)) > 0.25f;
+                float crest = loose || s.across.y * u < 0 ? top : s.Top(clamp(u, -0.88f, 0.88f), v); // the last strand is as high as that right to the edge. Only the upper edge is seen from where it matters
                 float2 roof = float2(-1, 0);
                 float gap = (0.03f - BallField.Sample(yarn, q * top)) * 2.5f; // to where an end dives into the yarn, and to the straps above. Where two borders meet, they get round
                 if (loose)
@@ -87,7 +90,7 @@ namespace BigTangle
                     float beside = max(abs(w) - bw, abs(a) - b.Half * 0.97f);
                     if (beside > 0.5f)
                         continue;
-                    float lift = b.Top(clamp(w / bw, -1, 1), bv) - top,
+                    float lift = b.Top(clamp(w / bw, -1, 1), bv) - crest - rise * (1 - smoothstep(0.45f, 0.95f, abs(v))),
                         over = max(beside, lift * -3);
                     float both = max(0.22f - abs(gap - over), 0) / 0.22f;
                     gap = min(gap, over) - both * both * 0.055f;
@@ -96,7 +99,12 @@ namespace BigTangle
                 }
                 float corner = max(0.16f - abs(gap - room), 0) / 0.16f; // and so is the corner that peeps out beside one
                 room = min(room, gap) - corner * corner * 0.04f;
-                verts[r * Cols + c] = new Vert { pos = q * top, info = float4(room, v, roof) };
+                verts[r * Cols + c] = new Vert
+                {
+                    pos = q * top,
+                    info = float4(room, v, roof),
+                    off = s.across * (sign(u) * smoothstep(0.6f, 0.9f, abs(u)) * (s.across.y * u < 0 ? 0.55f : 1)),
+                };
             }
             Tidy(held);
         }
@@ -237,7 +245,8 @@ namespace BigTangle
             m.SetVertexBufferParams(
                 rows * cols,
                 new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
-                new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 4)
+                new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 4),
+                new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.Float32, 3)
             );
             var idx = new List<int>();
             for (int r = 0; r < rows - 1; r++)
@@ -365,7 +374,7 @@ namespace BigTangle
                     continue;
                 Drawn = true;
                 i.mask.SetFloat(NumberId, i.strap.id);
-                i.mask.SetVector(LineId, new Vector4(0, 0, 2 / i.strap.len, 0));
+                i.mask.SetVector(LineId, new Vector4(i.strap.cutV * i.strap.len * 0.5f, 0, 2 / i.strap.len, 0));
                 i.mask.SetVector(ShoveId, i.view.ShoveNow);
                 i.mask.SetVector(FormId, i.view.Form);
             }
@@ -389,7 +398,7 @@ namespace BigTangle
         {
             var range = ribbons.range[i.strap.id];
             var me = ribbons.lays[i.strap.id];
-            uint seal = hash(float4(i.strap.id + 1, me.cutV, i.view.Loose ? 1 : 0, 0));
+            uint seal = hash(float4(i.strap.id + 1, me.cutV, i.view.Loose ? 1 : 0, i.view.Rise));
             for (int k = range.x; k < range.x + range.y; k++)
             {
                 var b = ribbons.lays[ribbons.near[k]];
@@ -407,6 +416,7 @@ namespace BigTangle
             {
                 s = me,
                 loose = i.view.Loose,
+                rise = i.view.Rise,
                 all = ribbons.lays,
                 near = ribbons.near,
                 range = range,
@@ -479,6 +489,11 @@ namespace BigTangle
             }
             Full(graph, seen, default, half, new Vector4(1f / size.width, 0, 1f / size.width, 1f / size.height), 1);
             Full(graph, half, default, soft, new Vector4(0, 1f / size.height, 1f / size.width, 1f / size.height), 1);
+            if (Around is { cut: true })
+            { // cut ends are ragged, their outline is not
+                Full(graph, soft, default, half, new Vector4(1.6f / size.width, 0, 1f / size.width, 1f / size.height), 1);
+                Full(graph, half, default, soft, new Vector4(0, 1.6f / size.height, 1f / size.width, 1f / size.height), 1);
+            }
             Full(graph, seen, soft, target.activeColorTexture, Vector4.zero, 2);
         }
 

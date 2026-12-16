@@ -47,10 +47,10 @@ Rope Twist(float x, float3 a, float3 face, float3 e1, float3 up, float along, fl
     o.deep = saturate((sqrt(saturate(1 - x * x)) - z) * 1.9); return o;
 }
 
-/// The surface: colour, yarns, fibres and how much light gets between the plies. px = metres per pixel. out3 = away from the ball.
-Look Twine(Rope o, float kind, float id, float k, float r, float3 a, float3 plain, float px)
+/// The surface: colour, yarns, fibres and how much light gets between the plies. px = metres per pixel. A, B, C: a row of the table of twines.
+Look Twine(Rope o, float4 A, float4 B, float4 C, float id, float k, float r, float3 a, float3 plain, float px)
 {
-    int q = (int)(kind + 0.5); float4 A = _BT_TwineA[q], B = _BT_TwineB[q], C = _BT_TwineC[q]; float h = Hash2(float2(k, id)), h2 = Hash2(float2(o.ply + 3, k + id * 3));
+    float h = Hash2(float2(k, id)), h2 = Hash2(float2(o.ply + 3, k + id * 3));
     float plies = saturate(r * 1.1 / px - 0.9), yarns = saturate(0.0105 / px * 0.5 - 0.9), hairs = saturate(0.0019 / px - 0.75) * (1 - _BT_Coarse);
     float odd = step(1.5, o.ply); float3 c = lerp(lerp(A.rgb, B.rgb, 0.333), lerp(A.rgb, B.rgb, odd), plies);
     c *= 0.86 + 0.26 * h; c *= lerp(1, 0.92 + 0.16 * h2, plies); c *= lerp(float3(1.03, 1, 0.95), float3(0.97, 1, 1.07), Hash2(float2(id, 7)));       // no two straps, strands or plies alike
@@ -67,6 +67,8 @@ Look Twine(Rope o, float kind, float id, float k, float r, float3 a, float3 plai
     Look l = Plain(c, normalize(n)); l.gloss = C.y; l.wrap = 0.26; l.fuzz = 0.30 + 0.55 * B.w;
     float valley = lerp(0.70, 1 - 0.86 * smoothstep(0.0, 1.0, o.deep), plies); l.ao = valley; l.albedo *= lerp(float3(0.55, 0.42, 0.36), 1, sqrt(valley)); return l;
 }
+
+Look Twine(Rope o, float kind, float id, float k, float r, float3 a, float3 plain, float px) { int q = (int)(kind + 0.5); return Twine(o, _BT_TwineA[q], _BT_TwineB[q], _BT_TwineC[q], id, k, r, a, plain, px); }
 
 /// How much light gets down between the strands of a strap: high = how far above the middle of the strand, in radii.
 float Between(float high) { return lerp(0.20, 1, smoothstep(0.10, 0.98, high)); }

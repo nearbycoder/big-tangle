@@ -47,15 +47,21 @@ Shader "Big Tangle/Strand"
                 // no looking through between two strands that lie on the ball
                 float aside = dot(off, cross(up, a)), last = _BT_TwineC[(int)(_Kind + 0.5)].x - 1, hole = step(open, 0) * step(free, 0) * step(abs(x), 1) * (aside < 0 ? step(0.5, k) : step(k, last - 0.5));
                 if (hole > 0.5) { open = 1; high = -0.5; hit -= up * (r * 0.5); } else if (open < 0) { l.normal = normalize(face + e1 * x * 0.5); l.albedo = _BT_TwineA[(int)(_Kind + 0.5)].rgb; l.ao = 1; open = stray > 0 ? stray : open; }
-                float w = clamp(m * 0.014, 0.013, 0.06); Chalk(l, o.along - _Line.x, w, _Line.y * step(free, 0), Noise2(float2(o.along * 160, o.psi * 14 + k * 3)), px);
-                // the end of a cut strand: every yarn of it stops somewhere else. Down in it, it is dark
-                if (free > 0) { float yarn = floor((o.psi * ROPE_R + turns * ROPE_R * o.along) * r / 0.0095), tip = abs(o.along - _Line.w); if (i.up.w > 0.6) open = min(open, (tip - 0.06 * Hash2(float2(yarn, k + 7 * o.ply)) * step(0, _Line.w + 90)) * 60); }
+                float w = clamp(m * 0.014, 0.013, 0.06), across = k + 0.5 + aside / r * 0.585, edge = smoothstep(0.10, 0.26, min(across, last + 1 - across)) * smoothstep(0.42, 0.72, i.up.w); // the line ends where the outline runs, and not on a scrap that peeps out
+                Chalk(l, o.along - _Line.x, w, _Line.y * step(free, 0) * edge, Noise2(float2(o.along * 160, o.psi * 14 + k * 3)), px);
+                // the end of a cut strand: every yarn of it stops somewhere else, in a point. Down in it, it is dark fluff
+                if (free > 0)
+                {
+                    float yarn = (o.psi * ROPE_R + turns * ROPE_R * o.along) * r / 0.0048, at = abs(frac(yarn) - 0.5) * 2, tip = abs(o.along - _Line.w);
+                    if (i.up.w < 0.405) { float2 c = float2(dot(off, up), dot(off, cross(a, up))) / r; high = 1; float fluff = Noise2(c * 11 + k * 7) * 0.6 + Noise2(c * 27 + k) * 0.4; l.albedo = lerp(_BT_TwineA[(int)(_Kind + 0.5)].rgb, _BT_TwineB[(int)(_Kind + 0.5)].rgb, 0.33) * (0.42 + 0.60 * fluff) * lerp(0.72, 1, dot(c, c)); l.ao = 1; l.normal = normalize(v + e1 * (fluff - 0.5)); l.gloss = 0; open = 1; }
+                    else if (i.up.w > 0.6) open = min(open, (tip - (0.052 * Hash2(float2(floor(yarn), k + 7 * o.ply)) + 0.020 * at * at) * step(0, _Line.w + 90)) * 60);
+                }
                 float cover = saturate(open / max(fwidth(open), 1e-4) + 0.5), gone = saturate((m - 0.10) / 0.14); cover *= gone >= 1 ? 1 : step(Hash2(floor(i.pos.xy)), gone);
                 clip(cover - (_AlphaToMaskAvailable > 0.5 ? 0.02 : 0.5));
                 // between the strands, and under whatever lies across
                 float low = lerp(Between(high), 1, saturate(free * 4) * 0.42) * (1 - 0.8 * hole), light = i.up.w;
-                l.ao *= low * light; l.albedo *= lerp(0.16, 1, low) * lerp(0.50, 1, light);
-                l.emit += l.albedo * lerp(_BT_AmbGround.rgb, _BT_AmbSide.rgb, 0.4) * (0.22 * saturate(free * 4)); // light that comes back from the ball: what hangs is not grey
+                if (abs(_Number - _BT_WoundAcross.w) > 0.5) light *= Wounded(i.world); l.ao *= low * light; l.albedo *= lerp(0.16, 1, low) * lerp(0.50, 1, light);
+                l.emit += l.albedo * lerp(_BT_AmbGround.rgb, _BT_AmbSide.rgb, 0.4) * ((0.22 + 0.85 * _BT_Night) * saturate(free * 4)); // light that comes back from the ball: what hangs is not grey, and at night not black
                 l.albedo *= 1 + 0.10 * _Form.w; l.emit += l.albedo * 0.05 * _Form.w; float red = smoothstep(0.62, 1.15, _BT_Tension); l.emit += float3(1, 0.2, 0.06) * (red * (1 - low) * (0.5 + 0.5 * sin(_Time.y * 11 + _Number)) * 0.35);
                 #if defined(_DEEP)
                 float4 cp = TransformWorldToHClip(hit); depth = cp.z / cp.w;

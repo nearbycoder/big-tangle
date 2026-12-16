@@ -1615,7 +1615,7 @@ namespace BigTangle
             ["other"] = new[] { "{take}, hon. That's the other button." },
             ["firstoff"] = new[] { "That's one. Eleven more and I'll unlock the barn." },
             ["full"] = new[] { "Basket's full. Barn's the big red one.", "That basket's done. So is your back, I bet." },
-            ["fullearly"] = new[] { "Basket's full. Barn's still locked. Keep pulling." },
+            ["fullearly"] = new[] { "Keep pulling. Basket's full, but the barn's still locked." },
             ["needrake"] = new[] { "That's wool. Shears won't help you there. See Hank about a rake." },
             ["needhose"] = new[] { "Garden hose. You'll want a bigger rake for that." },
             ["needtape"] = new[] { "Cassette tape. That little rake's just going to play with it." },

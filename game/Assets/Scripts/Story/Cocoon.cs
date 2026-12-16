@@ -296,10 +296,7 @@ namespace BigTangle
             if (room <= 0)
             {
                 if (Controls.TakeDown)
-                {
-                    Sfx.Play("deny", null, 0.4f);
-                    Bus.Note("The basket is full. Sell it at the Yarn Barn");
-                }
+                    Hands.I.Refuse();
                 return;
             }
             Ball.I.Dig(at + P.Look * 0.1f, 0.5f, 99, 6, P.Eye, 0.3f, 1);

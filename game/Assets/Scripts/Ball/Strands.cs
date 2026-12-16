@@ -83,7 +83,8 @@ namespace BigTangle
             last, // 0..1: the very last ones are about to give way
             clock,
             dt;
-        public float3 eye;
+        public float3 eye,
+            shun; // where the eye was when the strap gave way: no end comes to rest pointing there
 
         // the pull
         public float pull; // 0..1, below 0: nobody pulls
@@ -218,8 +219,8 @@ namespace BigTangle
                 held[h] = abs(held[h + 2] - held[h]) < 0.004f ? held[h + 2] : lerp(held[h], held[h + 2], 1 - exp(-dt * 6));
                 if (since >= 0)
                 {
-                    b.now = new Hank(s, b.far, held[h], since, rooms.GetSubArray(0, Hank.Nodes));
-                    b.late = since > 3 ? b.now : new Hank(s, b.far, held[h], max(0, since - 0.06f), rooms.GetSubArray(Hank.Nodes, Hank.Nodes)); // after that nothing sways any more
+                    b.now = new Hank(s, b.far, held[h], since, rooms.GetSubArray(0, Hank.Nodes), shun);
+                    b.late = since > 3 ? b.now : new Hank(s, b.far, held[h], max(0, since - 0.06f), rooms.GetSubArray(Hank.Nodes, Hank.Nodes), shun); // after that nothing sways any more
                     b.slack = b.now.slack;
                 }
                 if (pull >= 0)
@@ -264,7 +265,7 @@ namespace BigTangle
         {
             float u = U(k),
                 cut = cutFor[k],
-                own = lerp(0.94f, 1.05f, Odd(k, 8)),
+                own = lerp(0.94f, 1.05f, Odd(k, 8)) * (1 + 0.20f * u * u * u * u), // at the edge, where the strap bends down, they would part
                 loose = since < 0 ? 0 : Soft(since / 0.14f),
                 stretch = since < 0 ? 1 : lerp(1, b.now.Stretch(u), 1 - exp(-30 * since) * cos(min(since, 1) * 40)),
                 lag = Odd(k, 9),
@@ -352,7 +353,7 @@ namespace BigTangle
                     closest = min(closest, m);
                 if (m < Far && loosely > 0)
                     p = eye + e * ((Near + (Far - Near) * pow(m / Far, Far / (Far - Near))) / max(m, 0.01f));
-                if (go > 0 && l <= b.off)
+                if (go > 0 && l <= b.off + 0.001f) // a hair more: the last ring lies exactly at the end
                 {
                     p = Reel(k, b, l, p, go, float2(turnSin, turnCos), girth, r);
                     loosely = max(loosely, go);
@@ -398,19 +399,21 @@ namespace BigTangle
         void Haul(ref Half b)
         {
             float t = pull;
-            b.off = lerp(max(b.slack, 0.3f), b.reach, Soft(t / 0.54f));
+            b.off = lerp(max(b.slack, 0.3f), b.reach, Soft(t / 0.42f));
             b.wound = min(b.off * 0.999f, b.reach * Skein.Wound(t));
-            b.tail = Soft((t - 0.48f) / 0.34f);
             float v = s.cutV + b.far * b.off / s.Half,
                 size = Skein.Radius(t);
             b.edge = s.Core(0, v);
             var up = b.up = normalize(b.edge);
             b.ahead = normalize(s.Core(0, v - b.far * 0.03f) - s.Core(0, v + b.far * 0.03f));
+            // the end cannot be farther away than there is twine left
+            float rest = b.reach - b.wound;
+            b.tail = Soft((t - 0.40f) / 0.16f) * saturate(1 - 1.02f * rest / max(distance(hand, b.edge), 0.01f));
             b.come = normalizesafe(hand - b.edge, b.ahead);
             b.axis = normalizesafe(s.across - b.come * dot(s.across, b.come), up);
             b.contact = cross(b.come, b.axis) * size;
             // the end flies in on an arc
-            b.moved = (hand + b.contact - b.edge) * b.tail + (up * 0.30f + s.across * (b.far * 0.22f)) * sin(b.tail * PI);
+            b.moved = (hand + b.contact - b.edge) * b.tail + (up * 0.30f + s.across * (b.far * 0.22f)) * (sin(b.tail * PI) * min(1, rest / 0.6f));
             b.edge += b.moved;
             b.start = hand + b.contact;
             float air = distance(b.start, b.edge);
@@ -423,7 +426,6 @@ namespace BigTangle
         {
             float size = Skein.Radius(pull),
                 u = U(k),
-                thin = lerp(0.50f, 1, b.tail),
                 thick = girth[r];
             float3 q;
             if (l < b.wound)
@@ -446,8 +448,15 @@ namespace BigTangle
                 q += lerp(b.axis * (u * size * 0.62f * together), s.across * (u * s.HalfWidth(0.5f) * together), wide);
                 q += (s.across * (turn.y * cs - turn.x * sn) + b.up * (turn.x * cs + turn.y * sn)) * (0.045f * (1 - wide) * min(1, x * 6) * together);
                 q += s.across * (0.07f * air * sin(x * 6 - pull * 15 + s.id + b.far * 0.5f));
-                girth[r] = thick * lerp(0.5f, 1, wide);
+                girth[r] = thick * lerp(lerp(0.5f, 0.75f, min(1, x * 8)), 1, wide);
                 q = lerp(q, p + b.moved, Soft((x - 0.7f) / 0.3f) * (1 - b.tail)); // where it still lies on the ball, every strand has its own place
+                // the last piece has no slack left for loops: it lays itself around the skein
+                float lay = smoothstep(0.46f, 0.16f, b.reach - b.wound);
+                if (lay > 0)
+                {
+                    sincos((b.wound - l) / max(size, 0.03f), out sn, out cs);
+                    q = lerp(q, hand + (b.contact * cs + b.come * (size * sn)) * sqrt(1 - u * u * 0.38f) + b.axis * (u * size * 0.62f), lay);
+                }
             }
             girth[r] = lerp(thick, girth[r], go);
             // on the way to the hand, too, it goes around the head
@@ -505,7 +514,7 @@ namespace BigTangle
                     pos = p,
                     along = new half4((half3)way, (half)thick),
                     up = new half4((half3)up, (half)(r == rings - 1 && cut ? 0.4f : lerp(Light(k, h, l / b.reach), 1, saturate(loosely * 5)))),
-                    way = float2(s.cutV * s.Half - side * l, loosely),
+                    way = float2(s.cutV * s.Half - side * (r == rings - 1 && cut ? -0.05f : l), loosely),
                 };
                 int o = ((rings - 1 - r) * Twines.Most * 2 + k * 2 + h) * sides;
                 for (int j = 0; j < sides; j++)

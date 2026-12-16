@@ -88,12 +88,21 @@ namespace BigTangle
         }
 
         const int Full = 32,
-            Few = 11; // with Game.Light
+            Few = 11, // with Game.Light
+            Flights = 16, // so many may come off at once
+            Flits = 6;
         const float Far = 9;
+        const int Large = 3_000_000; // pixels: from here on the dear strands are for the one in hand and the two nearest
 
         /// <summary>For comparing: no strands, only ribbons.</summary>
         internal static bool Flat;
-        static readonly int Coarse = Shader.PropertyToID("_BT_Coarse");
+
+        /// <summary>For comparing: so many are drawn the dear way. Below 0: as many as are good for this screen.</summary>
+        internal static int Deep = -1;
+        static readonly int Coarse = Shader.PropertyToID("_BT_Coarse"),
+            Wound = Shader.PropertyToID("_BT_Wound"),
+            WoundAlong = Shader.PropertyToID("_BT_WoundAlong"),
+            WoundAcross = Shader.PropertyToID("_BT_WoundAcross");
         readonly Straps straps;
         readonly Ribbons ribbons;
         readonly Transform parent;
@@ -114,6 +123,8 @@ namespace BigTangle
         Camera eyes;
         Transform cam;
         float3 eye;
+        Vector4 hole;
+        float dim;
         int tick,
             spare;
 
@@ -151,7 +162,7 @@ namespace BigTangle
             web = StrandMesh.Web(rings, sides);
             frays = StrandMesh.Frays(light);
             skein = StrandMesh.Ball(light);
-            for (int i = light ? Few + 6 : Full + 8; i > 0; i--)
+            for (int i = light ? Few + Flits + 2 : Full + Flights + 2; i > 0; i--) // and the two that are marked
                 off.Add(Make());
         }
 
@@ -216,7 +227,7 @@ namespace BigTangle
                         slots |= 1 << x.Slot;
                 }
             var v = of[s.id];
-            if (v == null && flying >= (light ? 6 : 16))
+            if (v == null && flying >= (light ? Flits : Flights))
                 return;
             v ??= Take(s);
             bool mine = cam && distance(to, eye) < 1.1f; // into the player's own hands
@@ -313,8 +324,16 @@ namespace BigTangle
                     live > 3
                     && (tick + i) % 2 == 0
                     && (v.Flying ? !v.Mine || v.Slot > 0 : want == StrapView.Mark.None && distance(eye, s.at * 8.9f) > (light ? 1.5f : 2));
+                v.Deep =
+                    !light
+                    && (
+                        Deep >= 0 ? of[s.id] == v && Rank(s.id) < Deep
+                        : want == StrapView.Mark.None && !v.Mine ? Rank(s.id) < (eyes && eyes.pixelWidth * eyes.pixelHeight > Large ? 2 : 6)
+                        : true
+                    );
                 v.Update(dt, air, want, want == StrapView.Mark.Cut ? straps.TargetV : s.cutV, idle);
             }
+            Dim(dt);
             chalk.Begin(eyes, dt);
             var loud = straps.Target ?? straps.Next;
             if (Game.HideHands)
@@ -333,6 +352,35 @@ namespace BigTangle
                 if (v.Flying)
                     chalk.Cover(v);
             chalk.End();
+        }
+
+        /// <summary>How many straps are nearer to the eye than this one, not counting those that are too far away for anybody to see the difference.</summary>
+        int Rank(int id)
+        {
+            for (int i = 0; i < count[0] && score[i] < 2.6f; i++)
+                if (best[i] == id)
+                    return i;
+            return int.MaxValue;
+        }
+
+        /// <summary>What lies under a bitten strap is dark, so that the hole can be seen even where the twine below has the same colour.</summary>
+        void Dim(float dt)
+        {
+            var s = straps.Target;
+            float3 at = default;
+            float wide = 0;
+            bool any = s != null && of[s.id] != null && of[s.id].Hole(out at, out wide);
+            dim = Mathf.MoveTowards(dim, any ? 0.8f : 0, dt * 8);
+            if (any)
+            {
+                Shader.SetGlobalVector(WoundAlong, (Vector3)s.along / 0.2f);
+                Vector4 across = (Vector3)s.across / Mathf.Max(wide, 0.05f);
+                across.w = s.id;
+                Shader.SetGlobalVector(WoundAcross, across);
+                hole = (Vector3)at + Ball.Centre;
+            }
+            hole.w = dim;
+            Shader.SetGlobalVector(Wound, hole);
         }
 
         void Choose()

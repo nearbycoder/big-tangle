@@ -31,8 +31,8 @@ Type: **Bungee** (signs, numbers, headings), **Overpass** (reading text, it is t
 
 | Step | What you do | What makes it feel good |
 | --- | --- | --- |
-| **Snip** | Hit a strap of twine with the shears, left button. A few hits cut it. | Shears bite, the strap jumps, its ends fray and curl, a plucked string note |
-| **Pull** | Right button on a cut strap. It unzips off the ball along its whole length. | A rising *zzzzip*, dust line, the strap whips free and bursts into bouncing little yarn balls |
+| **Snip** | Hit the marked strap with the shears, left button. A few hits cut it. | One strap at a time wears a chalk line, and a ring counts the bites left. The blades close on the cut, strands snap and fray one by one, a plucked string note. Cut through, the halves drop and hang slack, and the line turns yellow |
+| **Pull** | Right button on a slack strap. It comes off the ball along its whole length. | A glove grabs it, a rising *zzzzip*, dust line, the strap winds itself up into one big ball that bursts into little ones, and the basket catches them |
 | **Run** | Pull again within three seconds and you have a *run*, like a run in a stocking. Every step is worth more, up to double. | Each pull plays the next note up a scale; the counter swings on a tag; at 10, 20, 30 a chord |
 | **Rake** | Under the straps the ball is solid yarn. Dig into it with the rake, tunnel if you like. | Strands pop, tufts fly, the hole keeps the shape you gave it |
 | **Gather** | Hold the basket button and loose yarn leaps into the basket. | Magnetic arcs, *plink plink plink* rising in pitch until *full* |
