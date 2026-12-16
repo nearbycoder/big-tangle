@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Big Tangle</title>
+  <meta name="description" content="Unwind the World's Largest Ball of Twine. Something has been living in it since 1911. Play free in your browser.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#24132f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Big Tangle">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" href="./icons/favicon.png">
+  <link rel="apple-touch-icon" href="./icons/touch.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="preload" href="./fonts/bungee-shade.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./page.css">
+</head>
+<body>
+  <main id="game">
+    <canvas id="canvas" tabindex="0" aria-label="Big Tangle, a first person game. Move with W A S D, look with the mouse, snip with the left button, pull with the right."></canvas>
+    <div id="boot">
+      <h1>Big Tangle</h1>
+      <canvas id="ball" width="1200" height="360" role="progressbar" aria-label="Loading the game" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>
+      <p id="message" role="status">Finding the loose end</p>
+      <button id="retry" hidden>Try again</button>
+      <noscript>This game needs JavaScript.</noscript>
+    </div>
+    <div id="turn"><svg viewBox="0 0 120 120" aria-hidden="true"><rect x="40" y="14" width="40" height="72" rx="8"/><path d="M96 58a42 42 0 0 1-38 44m0 0 12-10m-12 10 12 9"/></svg><p>Turn your phone sideways</p></div>
+  </main>
+  <script>
+    window.build = {
+      loader: "Build/{{{ LOADER_FILENAME }}}",
+      packed: 0,
+      config: {
+        dataUrl: "Build/{{{ DATA_FILENAME }}}",
+        frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+        codeUrl: "Build/{{{ CODE_FILENAME }}}",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+        productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+        productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}}
+      }
+    }
+  </script>
+  <script src="./page.js"></script>
+</body>
+</html>

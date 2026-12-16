@@ -1,0 +1,7 @@
+{
+    "name": "BigTangle.Editor",
+    "rootNamespace": "BigTangle.EditorTools",
+    "references": ["BigTangle", "Unity.InputSystem", "Unity.RenderPipelines.Universal.Runtime", "Unity.RenderPipelines.Universal.Editor", "Unity.RenderPipelines.Core.Runtime", "Unity.RenderPipelines.Core.Editor", "Unity.Mathematics"],
+    "includePlatforms": ["Editor"],
+    "autoReferenced": true
+}

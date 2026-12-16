@@ -1,0 +1,315 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 62f49409cfe0c7db3b58237f71108d73, type: 3}
+  m_Name: Lib
+  m_EditorClassIdentifier: BigTangle::BigTangle.Lib
+  models:
+  - name: arcade_cabinet
+    prefab: {fileID: 919132149155446097, guid: 5a6547880ca0471959ad111d63348df4, type: 3}
+  - name: armadillo
+    prefab: {fileID: 919132149155446097, guid: 969ba82703af51cb49d767d942b3efbc, type: 3}
+  - name: armadillo_ball
+    prefab: {fileID: 919132149155446097, guid: 3c2989cea113f4ffabf6df1da7940ebe, type: 3}
+  - name: barrel
+    prefab: {fileID: 919132149155446097, guid: 615f3356a71d02459986ebb0b2b52f68, type: 3}
+  - name: basket_1
+    prefab: {fileID: 919132149155446097, guid: 8e5e6a131104488feb804309bf19a11c, type: 3}
+  - name: basket_2
+    prefab: {fileID: 919132149155446097, guid: 595a597ceb1fbcd1189788d2200a8083, type: 3}
+  - name: basket_3
+    prefab: {fileID: 919132149155446097, guid: b931bd25f7e5fd0149d61fe787ad4830, type: 3}
+  - name: basket_4
+    prefab: {fileID: 919132149155446097, guid: 3bce73c8eff230303a710ab6c9bead05, type: 3}
+  - name: billboard
+    prefab: {fileID: 919132149155446097, guid: 286ea23f7ce1434c481b3fdc145bd7b2, type: 3}
+  - name: boom_shed
+    prefab: {fileID: 919132149155446097, guid: 251f6172bcb6ba233a003dee253cb684, type: 3}
+  - name: braid_ball
+    prefab: {fileID: 919132149155446097, guid: c673768d89aebf1bc943d57c63e0a31d, type: 3}
+  - name: bulb_ball
+    prefab: {fileID: 919132149155446097, guid: cfa1236b0c15d968e8642ea6f10aad95, type: 3}
+  - name: bus_stop
+    prefab: {fileID: 919132149155446097, guid: a2f9700389c16ce5888331072c3c9517, type: 3}
+  - name: button_a
+    prefab: {fileID: 919132149155446097, guid: 224b91f7059f663148f1ccb6a309a97e, type: 3}
+  - name: button_b
+    prefab: {fileID: 919132149155446097, guid: f40909554df48117c8a472a72fe1f094, type: 3}
+  - name: button_c
+    prefab: {fileID: 919132149155446097, guid: 47decc89657791b2399282b6ac251ea5, type: 3}
+  - name: button_tin
+    prefab: {fileID: 919132149155446097, guid: 8c5e480080da1761191543da92448949, type: 3}
+  - name: cable_ball
+    prefab: {fileID: 919132149155446097, guid: fa3b9b5a983caf5449c16bf6a64619f3, type: 3}
+  - name: cactus_a
+    prefab: {fileID: 919132149155446097, guid: 6a5939c7f403a6e2bbf6866de5d5752c, type: 3}
+  - name: cactus_b
+    prefab: {fileID: 919132149155446097, guid: 2b2f8fd092d0c2effaebd21d04057262, type: 3}
+  - name: cactus_c
+    prefab: {fileID: 919132149155446097, guid: 71ed982214a7e1d5ea3de98ce0adb50b, type: 3}
+  - name: can_1
+    prefab: {fileID: 919132149155446097, guid: e6d96543cece0b47d8239129de47041a, type: 3}
+  - name: can_2
+    prefab: {fileID: 919132149155446097, guid: f05901aaf4c1e347b962ef9a9b3f2616, type: 3}
+  - name: cat
+    prefab: {fileID: 919132149155446097, guid: 7f67ec2c048e65ee291e91b43b2f32d7, type: 3}
+  - name: cat_hat_1
+    prefab: {fileID: 919132149155446097, guid: e2a4beccb1fa6a59c8bd53113f501e37, type: 3}
+  - name: cat_hat_2
+    prefab: {fileID: 919132149155446097, guid: b9b8dc5ee4e33b54f8061eafd7c24518, type: 3}
+  - name: cat_hat_3
+    prefab: {fileID: 919132149155446097, guid: 978530a6fe04d013c96c97c0fb71d3ea, type: 3}
+  - name: cat_hat_4
+    prefab: {fileID: 919132149155446097, guid: f40d6c3cccee78549bfdb3f7db2e9769, type: 3}
+  - name: cattery
+    prefab: {fileID: 919132149155446097, guid: 473de4cdec67c22768ad31c40e2f6f22, type: 3}
+  - name: chalkboard
+    prefab: {fileID: 919132149155446097, guid: 9b05988806dd2099ca1e51b4c1b71eed, type: 3}
+  - name: cherry_picker
+    prefab: {fileID: 919132149155446097, guid: 1e4ff2c19d3c9439d9e43b77c22ef52a, type: 3}
+  - name: clipboard_1
+    prefab: {fileID: 919132149155446097, guid: 790b6191cd84ef67583c3194a0397b6a, type: 3}
+  - name: cloud_a
+    prefab: {fileID: 919132149155446097, guid: a7284b1ce96ce3c12a2a211fe60710ca, type: 3}
+  - name: cloud_b
+    prefab: {fileID: 919132149155446097, guid: 45b508ce8a64b527a845d3ecd18b482d, type: 3}
+  - name: cloud_c
+    prefab: {fileID: 919132149155446097, guid: 6c093c9c655b32322a6024744ec8760e, type: 3}
+  - name: cocoon
+    prefab: {fileID: 919132149155446097, guid: 59c18c36eaf634918adb428bb9cc111e, type: 3}
+  - name: coin
+    prefab: {fileID: 919132149155446097, guid: c0cfbad7dfd07e311b6afdafbfd27254, type: 3}
+  - name: crate
+    prefab: {fileID: 919132149155446097, guid: 2e3003c3acc66f49a91e940bed3eaf74, type: 3}
+  - name: curio_accordion
+    prefab: {fileID: 919132149155446097, guid: ba2c51cbee4b5d09aa1de21dae8ab40b, type: 3}
+  - name: curio_anvil
+    prefab: {fileID: 919132149155446097, guid: 2d42952a3b6861f9ab7b2183a6443f5d, type: 3}
+  - name: curio_bathtub
+    prefab: {fileID: 919132149155446097, guid: 2b597eeb3cfbfe593a36be83000a4777, type: 3}
+  - name: curio_bowling_ball
+    prefab: {fileID: 919132149155446097, guid: 951ecb5fa89454d1ab1c6de704a107ca, type: 3}
+  - name: curio_cactus_lamp
+    prefab: {fileID: 919132149155446097, guid: eb094deb7f79ae981a84df14488f37d6, type: 3}
+  - name: curio_canoe
+    prefab: {fileID: 919132149155446097, guid: 4f4c8377bc0b0baacbf51a1045034e3f, type: 3}
+  - name: curio_cuckoo_clock
+    prefab: {fileID: 919132149155446097, guid: 8b55a4242d3835d6bb960066ff394b4b, type: 3}
+  - name: curio_disco_ball
+    prefab: {fileID: 919132149155446097, guid: 447f344ad0dbff558b945d0367f0ee02, type: 3}
+  - name: curio_globe
+    prefab: {fileID: 919132149155446097, guid: 8f52cab9554f3133681e319adaed6d9f, type: 3}
+  - name: curio_gnome
+    prefab: {fileID: 919132149155446097, guid: a87afa306fa42bfa7979d999fb111f6d, type: 3}
+  - name: curio_jukebox
+    prefab: {fileID: 919132149155446097, guid: c1f6c18a31564c593997090e750f2beb, type: 3}
+  - name: curio_lava_lamp
+    prefab: {fileID: 919132149155446097, guid: 21c0d95ff4307c34582bcf025cec5e90, type: 3}
+  - name: curio_mailbox
+    prefab: {fileID: 919132149155446097, guid: 77ea50413ca03af68a7fc0aaa0798bd8, type: 3}
+  - name: curio_moose_head
+    prefab: {fileID: 919132149155446097, guid: f1fb8c116496645df9d708e2e3e7def1, type: 3}
+  - name: curio_parking_meter
+    prefab: {fileID: 919132149155446097, guid: cd6e7f4b3971573c2af0f0e0e29c6474, type: 3}
+  - name: curio_roller_skate
+    prefab: {fileID: 919132149155446097, guid: c160c8c41994e2729842e215bf890502, type: 3}
+  - name: curio_rubber_duck
+    prefab: {fileID: 919132149155446097, guid: b06c0cc03c467f9589f0bd97857d8edd, type: 3}
+  - name: curio_space_helmet
+    prefab: {fileID: 919132149155446097, guid: 072a217dd2511253e997524955e2cef0, type: 3}
+  - name: curio_stop_sign
+    prefab: {fileID: 919132149155446097, guid: afc0fad4f10fa107b8e9c4fc13f9cb1a, type: 3}
+  - name: curio_time_capsule
+    prefab: {fileID: 919132149155446097, guid: 02f91449fbf1c733d936b6896322b6dd, type: 3}
+  - name: curio_toaster
+    prefab: {fileID: 919132149155446097, guid: 42e1b4545d07916908a99a551987751d, type: 3}
+  - name: curio_trumpet
+    prefab: {fileID: 919132149155446097, guid: 1a6e0fcc238b2319e8d4658856f3fa2e, type: 3}
+  - name: curio_typewriter
+    prefab: {fileID: 919132149155446097, guid: f780129a146c6dda880d2d790418d1c0, type: 3}
+  - name: curio_wedding_cake
+    prefab: {fileID: 919132149155446097, guid: c421edda87d2126b4aff477bbcf73875, type: 3}
+  - name: diner
+    prefab: {fileID: 919132149155446097, guid: 50b429a02cde765b59facf5a601edc9e, type: 3}
+  - name: dot
+    prefab: {fileID: 919132149155446097, guid: 8984e12ca617220cbb9527d5a9338623, type: 3}
+  - name: dry_grass
+    prefab: {fileID: 919132149155446097, guid: 0d7d96bfb446edcdbbb04632ad8f013b, type: 3}
+  - name: empty_hands
+    prefab: {fileID: 919132149155446097, guid: 7ab6ed4dde4ac5aafbca2a05b010f8fd, type: 3}
+  - name: entrance_arch
+    prefab: {fileID: 919132149155446097, guid: 9555f91755fac1bf4a13adbb8c2399d3, type: 3}
+  - name: fence_post_rope
+    prefab: {fileID: 919132149155446097, guid: e8577f5336ff04b0fb9966c5bbe3ab08, type: 3}
+  - name: fence_wood
+    prefab: {fileID: 919132149155446097, guid: 7207f6e0e6d28d20ba1ed1a6535430b3, type: 3}
+  - name: flag_line
+    prefab: {fileID: 919132149155446097, guid: f3e6276068ea1a92a974d9a2bbcbf7e1, type: 3}
+  - name: gas_pump
+    prefab: {fileID: 919132149155446097, guid: dda29eb88b0781fa6975d7f66e4a40c8, type: 3}
+  - name: gift_shop
+    prefab: {fileID: 919132149155446097, guid: a34e89e4ad308ed85bfb978022972792, type: 3}
+  - name: grey_car
+    prefab: {fileID: 919132149155446097, guid: 978c97e4ebce8822e9ccec7a55f644e0, type: 3}
+  - name: grinder_1
+    prefab: {fileID: 919132149155446097, guid: e636d20eeb5d4b2fe81dfe570797b89c, type: 3}
+  - name: grinder_2
+    prefab: {fileID: 919132149155446097, guid: 981d512661e4e1fe4b8ebcf0ba09e41d, type: 3}
+  - name: hank
+    prefab: {fileID: 919132149155446097, guid: 7c7e2020ccf6871d99b480e116f5f8d6, type: 3}
+  - name: hank_truck
+    prefab: {fileID: 919132149155446097, guid: 4e45efe8994b67be59d3f0a36c3cc171, type: 3}
+  - name: hay_bale
+    prefab: {fileID: 919132149155446097, guid: 201f240a300c97d6e8c5a38a20b9b321, type: 3}
+  - name: high_striker
+    prefab: {fileID: 919132149155446097, guid: 6a2b645a5d70c9604a3fe3c7a649312b, type: 3}
+  - name: hose_ball
+    prefab: {fileID: 919132149155446097, guid: 137ed6d5409d261e882666ad06b38593, type: 3}
+  - name: hot_air_balloon
+    prefab: {fileID: 919132149155446097, guid: e7a553630cc127fa28b4e8d59fc34ab1, type: 3}
+  - name: joshua_tree
+    prefab: {fileID: 919132149155446097, guid: c03d0522c3ad414c984ba3f4049c4a16, type: 3}
+  - name: knot_ball
+    prefab: {fileID: 919132149155446097, guid: fc2fe476e339dec4cbe500b425ae4373, type: 3}
+  - name: mailbox
+    prefab: {fileID: 919132149155446097, guid: 5bce93b673f45b5318b311676f4c2e78, type: 3}
+  - name: mesa_a
+    prefab: {fileID: 919132149155446097, guid: b5fd25ecff528bcdb9a0c44f734f001d, type: 3}
+  - name: mesa_b
+    prefab: {fileID: 919132149155446097, guid: bceb8c5c4795f67acab2f6d384b06ca7, type: 3}
+  - name: mesa_c
+    prefab: {fileID: 919132149155446097, guid: bfcca132853f94cb3ae1f734e07ab22d, type: 3}
+  - name: motel
+    prefab: {fileID: 919132149155446097, guid: fbd9726b92aef58a79fb462c1aadf963, type: 3}
+  - name: moth
+    prefab: {fileID: 919132149155446097, guid: 8c1b6a87f17b2ba639f68b632fa4bd12, type: 3}
+  - name: mothball_1
+    prefab: {fileID: 919132149155446097, guid: 5b244bd4b59e91789bca462e413f0f4c, type: 3}
+  - name: mothball_prop
+    prefab: {fileID: 919132149155446097, guid: 5d0aebb28c7c5a361aca164aae38a47e, type: 3}
+  - name: paddling_pool
+    prefab: {fileID: 919132149155446097, guid: d3cd87afffe910728b5e173655e37a92, type: 3}
+  - name: pearl
+    prefab: {fileID: 919132149155446097, guid: 0f79ebc673fdb439abafe766d50a90d9, type: 3}
+  - name: pearl_grown
+    prefab: {fileID: 919132149155446097, guid: b15a09509f07fe8c4b8e5d95b50ae098, type: 3}
+  - name: pearl_hands
+    prefab: {fileID: 919132149155446097, guid: 24f7d57a1d8364e988312b170d4db3e4, type: 3}
+  - name: phone_booth
+    prefab: {fileID: 919132149155446097, guid: 4a4d3a72b303384de84a0bf616d6c20e, type: 3}
+  - name: picnic_table
+    prefab: {fileID: 919132149155446097, guid: 4338319d5c27cd4148634aef41b006d7, type: 3}
+  - name: pin_1
+    prefab: {fileID: 919132149155446097, guid: edf2c2934b43af47eae935ddd3305be6, type: 3}
+  - name: pin_prop
+    prefab: {fileID: 919132149155446097, guid: ae38fb63d1e454395b412a2d7b948c41, type: 3}
+  - name: porch_speaker
+    prefab: {fileID: 919132149155446097, guid: fad2f28353a329fc5972f5011a6ba1d6, type: 3}
+  - name: postcard
+    prefab: {fileID: 919132149155446097, guid: 1febcf7235da8a704a2e01e4ec7f6eed, type: 3}
+  - name: rake_1
+    prefab: {fileID: 919132149155446097, guid: 856594988adcf83608593e69ebac193b, type: 3}
+  - name: rake_2
+    prefab: {fileID: 919132149155446097, guid: 201b9a07230d65d6d830797eb71ee6ad, type: 3}
+  - name: rake_3
+    prefab: {fileID: 919132149155446097, guid: 59a7277e901fe7c30a21ea367d2466ec, type: 3}
+  - name: rake_4
+    prefab: {fileID: 919132149155446097, guid: c5f24babab7798179b253a26004df2e9, type: 3}
+  - name: ranch
+    prefab: {fileID: 919132149155446097, guid: 866920511540fde379e7b62d917ae22c, type: 3}
+  - name: rock_a
+    prefab: {fileID: 919132149155446097, guid: 2e8de93cc41b5a509a8e3bc8940821b3, type: 3}
+  - name: rock_b
+    prefab: {fileID: 919132149155446097, guid: 1061e7e0359e976259bbc9537a5632a9, type: 3}
+  - name: rock_c
+    prefab: {fileID: 919132149155446097, guid: a5857cf834da16beab8584bbf65295d7, type: 3}
+  - name: rocket_1
+    prefab: {fileID: 919132149155446097, guid: 77aa4ff42ab1cabc2b23a3397d4e3b5e, type: 3}
+  - name: rocket_1_prop
+    prefab: {fileID: 919132149155446097, guid: 9f61941642a2a54e2bab24b60db3b10e, type: 3}
+  - name: rocket_2
+    prefab: {fileID: 919132149155446097, guid: 2a29fb2111a9ede78b6e57132e03984a, type: 3}
+  - name: rocket_2_prop
+    prefab: {fileID: 919132149155446097, guid: 71832aed870be2764930fe5afe36c33f, type: 3}
+  - name: rocket_3
+    prefab: {fileID: 919132149155446097, guid: f1f919c35854e2e27b41403f3623733e, type: 3}
+  - name: rocket_3_prop
+    prefab: {fileID: 919132149155446097, guid: d702ee358e540bf058b40ccd49ede368, type: 3}
+  - name: shears_1
+    prefab: {fileID: 919132149155446097, guid: dfd61ae623d2de727a0b15aaf4857b68, type: 3}
+  - name: shears_2
+    prefab: {fileID: 919132149155446097, guid: 1e30c13ed0626dda89f652a83bb2c66b, type: 3}
+  - name: shears_3
+    prefab: {fileID: 919132149155446097, guid: 4019ffc5fa6abc7248f950d592312bc0, type: 3}
+  - name: shears_4
+    prefab: {fileID: 919132149155446097, guid: 656caf584f544ffb9a8fcb7cacbb3d72, type: 3}
+  - name: shrub_a
+    prefab: {fileID: 919132149155446097, guid: cf6a3146c58e9cd83aaa95d5232f6dcd, type: 3}
+  - name: shrub_b
+    prefab: {fileID: 919132149155446097, guid: 21b8b0527ec0247ee98a8d7757384fc1, type: 3}
+  - name: signpost
+    prefab: {fileID: 919132149155446097, guid: 2e8ced56a85dc029d8100202711c7789, type: 3}
+  - name: silk_ball
+    prefab: {fileID: 919132149155446097, guid: 5d1df2c16352fae558de76790a026de7, type: 3}
+  - name: slack_shack
+    prefab: {fileID: 919132149155446097, guid: 3239d7b0347b92ff28be32fd806fa79f, type: 3}
+  - name: street_lamp
+    prefab: {fileID: 919132149155446097, guid: f86897e1ca9b85cae9827ec6c7953024, type: 3}
+  - name: string_light_pole
+    prefab: {fileID: 919132149155446097, guid: 8fca91c2cd87402768e9a8b986c9d932, type: 3}
+  - name: tape_ball
+    prefab: {fileID: 919132149155446097, guid: a6659e1433e7bc8508d0e2e03453944e, type: 3}
+  - name: telephone_pole
+    prefab: {fileID: 919132149155446097, guid: d42ec909b2cb069f18ed09ca6dab004f, type: 3}
+  - name: ticket_booth
+    prefab: {fileID: 919132149155446097, guid: 8a37fdcb8b8c68be89c4ffc0475dd74c, type: 3}
+  - name: tour_bus
+    prefab: {fileID: 919132149155446097, guid: f8a8202cb88c193919e042c5167a5939, type: 3}
+  - name: tourist_a
+    prefab: {fileID: 919132149155446097, guid: c1476390b75adeaba9c6d8c48a11d70b, type: 3}
+  - name: tourist_b
+    prefab: {fileID: 919132149155446097, guid: f25015a036fb04ddda5fa8af5cb4222a, type: 3}
+  - name: tourist_c
+    prefab: {fileID: 919132149155446097, guid: 528954293d2d2ce7ba2cbbdb22852bef, type: 3}
+  - name: trash_can
+    prefab: {fileID: 919132149155446097, guid: 190a9f38125d48f76886ac553eebde4a, type: 3}
+  - name: tumbleweed
+    prefab: {fileID: 919132149155446097, guid: e61151547dc5dd85b9787f42b42876a1, type: 3}
+  - name: twine_ball
+    prefab: {fileID: 919132149155446097, guid: 6d7f51c17f7e4bb318a231393abcf0c5, type: 3}
+  - name: waitress
+    prefab: {fileID: 919132149155446097, guid: 3da58d02c024bb8fba1e7355be4fbf5e, type: 3}
+  - name: water_tower
+    prefab: {fileID: 919132149155446097, guid: 3bc271fe9f5e0037ab88b4973a60b3b5, type: 3}
+  - name: windmill
+    prefab: {fileID: 919132149155446097, guid: 80e7417f9dfbd954ea72acdd603999bf, type: 3}
+  - name: worsted
+    prefab: {fileID: 919132149155446097, guid: 5442717098dae9528a82c4fc6c1ca25f, type: 3}
+  - name: yarn_ball
+    prefab: {fileID: 919132149155446097, guid: cfc8dd7550be8a4c8bb132b124e952fa, type: 3}
+  - name: yarn_barn
+    prefab: {fileID: 919132149155446097, guid: 7cf7e5ae0729a23bb8252a5ba38f17c7, type: 3}
+  prop: {fileID: 2100000, guid: e772a1c6ee0f3befebd194bd1130e365, type: 2}
+  view: {fileID: 2100000, guid: b8a0990de12307ebcbbb7e52f55ee9c8, type: 2}
+  yarn: {fileID: 2100000, guid: a9be6aa75147c67e49dd7be1164d9df9, type: 2}
+  twine: {fileID: 2100000, guid: c33ef584b1a6d5915bf6b68bb46dfa3f, type: 2}
+  loose: {fileID: 2100000, guid: 86b7808a1e1aefff2bcd51b8423aab81, type: 2}
+  glow: {fileID: 2100000, guid: dce68152c851dd818a11ee4ff0f0d518, type: 2}
+  fluff: {fileID: 2100000, guid: 2ea2389a547e1ccd3bab926d1b7427d6, type: 2}
+  puff: {fileID: 2100000, guid: bacc711a47bee7af28b7eebcb9a86757, type: 2}
+  spark: {fileID: 2100000, guid: 2e8e1b00f6abac1a89e21e853571fa0b, type: 2}
+  silk: {fileID: 2100000, guid: 3bef83cbd99a29cedada4c5ff3151a39, type: 2}
+  sky: {fileID: 2100000, guid: 9027414589932dd928e52243c98d1910, type: 2}
+  ground: {fileID: 2100000, guid: 79639448088662ba985c9716e6107170, type: 2}
+  cone: {fileID: 2100000, guid: 7f199648485bea32d94d00ae4cbbcc3a, type: 2}
+  outline: {fileID: 0}
+  beam: {fileID: 2100000, guid: e0389d6b5b6fc7caa9cd38daaf454d93, type: 2}
+  wind: {fileID: 2100000, guid: a4c69cd40477ee2458fa59a4f6dd0c0b, type: 2}

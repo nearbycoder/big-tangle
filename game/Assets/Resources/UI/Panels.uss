@@ -1,0 +1,21 @@
+/* The panels with a drawn face: shop, cattery, ranch, breakfast, pay slip, book, postcard. Their shapes are painted in code (Scripts/UI/HaggleKit.cs), here are only the type, the buttons and the layers. Loaded by Board. */
+.k-board { background-color: rgba(43, 16, 42, 0.66); padding: 0; }
+.k-back { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.k-stage { position: absolute; transform-origin: 50% 50%; }
+
+.k-b, .k-p, .k-5, .k-7, .k-9, .k-i { margin: 0; padding: 0; }
+.k-b { -unity-font-definition: resource("UI/Fonts/Bungee-Regular"); }
+.k-p { -unity-font-definition: resource("UI/Fonts/Pacifico-Regular"); }
+.k-5 { -unity-font-definition: resource("UI/Fonts/Overpass-500"); }
+.k-7 { -unity-font-definition: resource("UI/Fonts/Overpass-700"); }
+.k-9 { -unity-font-definition: resource("UI/Fonts/Overpass-900"); }
+.k-i { -unity-font-definition: resource("UI/Fonts/Overpass-500"); -unity-font-style: italic; }
+
+.k-btn { background-color: rgba(0, 0, 0, 0); border-width: 0; margin: 0; padding: 0; transition-property: scale, translate; transition-duration: 0.13s; transition-timing-function: ease-out-back; }
+.k-btn:hover { scale: 1.035 1.035; }
+.k-btn:active { scale: 0.965 0.965; transition-duration: 0.05s; transition-timing-function: ease-out; }
+.k-btn:disabled { scale: 1 1; opacity: 1; }
+.k-face { position: absolute; left: 0; right: 0; top: 0; bottom: 8px; }
+.k-btn:active .k-face { translate: 0 5px; }
+.k-stamp { position: absolute; }
+.k-strong { -unity-font-definition: resource("UI/Fonts/Overpass-700"); -unity-font-style: normal; }
